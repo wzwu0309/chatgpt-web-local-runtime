@@ -63,6 +63,9 @@ $EDITOR env.conf               # fill WORKER_PUBLIC_URL and ADMIN_SECRET (PIN is
 node start.mjs
 ```
 
+> Note: `$EDITOR` means "open with your preferred editor" — substitute `vim`,
+> `nano`, `code` (VS Code), `notepad` (Windows), or any editor command you like.
+
 Optional Devin: `devin/README.md` inside the deployment home — merge the
 package snippet into `home/profiles/web/package.json`, append the patch rows,
 set `DSH_SUBAGENT_DEVIN=1`, stop any running DSH host, then re-run

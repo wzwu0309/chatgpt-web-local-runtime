@@ -58,6 +58,9 @@ $EDITOR env.conf               # 填 WORKER_PUBLIC_URL / ADMIN_SECRET（PIN 已�
 node start.mjs
 ```
 
+> 注：`$EDITOR` 表示"用你偏好的编辑器打开"——把它替换成 `vim`、`nano`、
+> `code`（VS Code）或 `notepad`（Windows）等任意编辑器命令即可。
+
 可选 Devin：部署目录里的 `devin/README.md` —— 把 package 片段合并进
 `home/profiles/web/package.json`、追加 patch 行、设 `DSH_SUBAGENT_DEVIN=1`；
 若 DSH host 已在运行，请先停止它，再重跑 `node start.mjs`。
