@@ -30,7 +30,7 @@ cd <repo>                      # wherever you keep the project
 
 # 1) installer — copies dsh-mcp-gateway/ to the target, creates the venv,
 #    installs the gateway (editable; upstream @faf9606 + local extensions)
-#    and the npm runtime, seeds env.conf.
+#    and the npm runtime, seeds env.conf (with an auto-generated owner PIN).
 #    Native modules: node-pty/koffi resolve from shipped prebuilds — no
 #    toolchain needed on standard arches (allowScripts table is required).
 #    Re-run any time to refresh code — it never overwrites env.conf,
@@ -42,12 +42,12 @@ cd <repo>                      # wherever you keep the project
 
 # 2) Worker façade — deploy worker/_worker.js in the Cloudflare dashboard;
 #    step-by-step: docs/en/cloudflare.md
-#    (KV namespace bound as UPSTREAM, secret ADMIN_SECRET
-#    = UPSTREAM_ADMIN_SECRET in env.conf)
+#    (KV namespace bound as UPSTREAM, secret ADMIN_SECRET = a random
+#    passphrase you generate, same value in env.conf)
 
 # 3) config + launch — from now on work inside the deployment home
 cd ~/.dsh-mcp-gateway
-$EDITOR env.conf               # fill secrets; point CLOUDFLARED at your
+$EDITOR env.conf               # fill WORKER_PUBLIC_URL and ADMIN_SECRET (PIN is auto-generated); point CLOUDFLARED at your
                                # binary or drop it at bin/cloudflared
 ./start.sh
 ```

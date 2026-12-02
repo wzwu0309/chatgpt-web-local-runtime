@@ -29,7 +29,7 @@ cd <repo>                      # 项目目录
 
 # 1) 安装器 —— 把 dsh-mcp-gateway\ 复制到目标目录、建 venv、装网关
 #    (editable;上游 @faf9606 + 本地扩展)和 npm runtime、
-#    生成 env.conf。
+#    生成 env.conf（并自动生成 owner PIN）。
 #    原生模块: node-pty/koffi 走自带预编译产物 —— 仅在没有匹配
 #    prebuild 的平台上才需要工具链。
 #    任何时候重跑都只刷新代码 —— env.conf、state\、profile 改动、
@@ -42,12 +42,12 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 # 2) Worker 门面 —— 在 Cloudflare 控制台部署 worker/_worker.js;
 #    分步说明: docs/zh-CN/cloudflare.md
-#    (KV 命名空间绑定为 UPSTREAM,密钥 ADMIN_SECRET
-#    = env.conf 里的 UPSTREAM_ADMIN_SECRET)
+#    (KV 命名空间绑定为 UPSTREAM,密钥 ADMIN_SECRET 为自定义随机口令,
+#    与 env.conf 填同一个值)
 
 # 3) 配置 + 启动 —— 之后都在部署目录里操作
 cd "$env:USERPROFILE\.dsh-mcp-gateway"
-notepad env.conf               # 填密钥;CLOUDFLARED 指向你的 exe,
+notepad env.conf               # 填 WORKER_PUBLIC_URL / ADMIN_SECRET（PIN 已自动生成）;CLOUDFLARED 指向你的 exe,
                                # 或把 exe 放到 bin\cloudflared.exe
 powershell -ExecutionPolicy Bypass -File .\start.ps1
 ```

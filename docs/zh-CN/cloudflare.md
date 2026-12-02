@@ -23,7 +23,7 @@ MCP 客户端 ──其他所有请求──>   原样代理到当前 tunnel
 **(2)Start with a Hello World! →** 
 ![Start with Hello World!](../images/create-worker-2.png)
 
-**(3)Worker Name 命名 `dsh-gw.xxxx.workers.dev` → Deploy（先不管预先提供的 hello-world 代码） →**
+**(3)Worker Name 命名 `dsh-gw` → Deploy（先不管预先提供的 hello-world 代码） →**
 
 ![Worker name + Deploy](../images/create-worker-3.png)
 
@@ -53,11 +53,21 @@ MCP 客户端 ──其他所有请求──>   原样代理到当前 tunnel
 ![变量名 UPSTREAM + 选中命名空间](../images/bind-upstream-4.png)
 ### 4. 添加 `ADMIN_SECRET`
 
+`ADMIN_SECRET` **不是 Cloudflare 提供的 API Token，而是你自己生成的一串随机口令**——`start.sh` / `start.ps1` 每次拿到新的临时 tunnel 地址时，会带着这串口令调用 `PUT /_upstream` 把地址登记给 Worker，防止外人篡改你的公网入口。
+
+```bash
+# macOS / Linux
+openssl rand -hex 32
+
+# Windows (PowerShell)
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); ($b | ForEach-Object { $_.ToString('x2') }) -join ''
+```
+
 **回到前面的 worker → Settings → Variables and Secrets → Add →**
-类型选 **Secret** → 名字 **`ADMIN_SECRET`** → 
+类型选 **Secret** → 名字 **`ADMIN_SECRET`** →
 
 它是保护 `PUT /_upstream` 的唯一凭据 —— 那个端点会把公网 URL 重指到
-新 tunnel。
+新 tunnel。保存前先复制留存这串值——Cloudflare 的 Secret 保存后无法再次查看明文，下一步还需要把同一个值手动填进 `env.conf`（安装脚本只自动生成 owner PIN，不会自动生成 `ADMIN_SECRET`）。
 ![Variables and Secrets → Add](../images/admin-secret-1.png)
 ![类型 Secret + 名字 ADMIN_SECRET](../images/admin-secret-2.png)
 
@@ -68,13 +78,13 @@ worker 的 URL 在它的概览页能看到
 
 ```bash
 WORKER_PUBLIC_URL=https://dsh-gw.<subdomain>.workers.dev
-UPSTREAM_ADMIN_SECRET=<与 ADMIN_SECRET 相同的串>
+ADMIN_SECRET=<与 Worker 后台相同的密钥串>
 ```
 
 WORKER_PUBLIC_URL 为下方红色方框标记处 
 ![worker 概览页的 workers.dev URL](../images/env-conf-1.png)
 
-UPSTREAM_ADMIN_SECRET 为前面设定的 ADMIN_SECRET 值
+env.conf 里的 `ADMIN_SECRET` 必须与 Worker 后台配置的 `ADMIN_SECRET` 相同
 ## 验证
 
 ```bash
@@ -100,7 +110,7 @@ curl "$WORKER_PUBLIC_URL/.well-known/oauth-protected-resource/chatgpt/mcp"
 | 症状 | 原因 |
 |---|---|
 | `KV binding UPSTREAM is not configured`(500) | 绑定没建或名字写错 —— 必须正好是 `UPSTREAM` |
-| `start.sh` 之后仍 `upstream not registered yet`(503) | `/_upstream` PUT 失败 —— 查 env.conf 里的 `UPSTREAM_ADMIN_SECRET` 和 `PROXY` |
+| `start.sh` 之后仍 `upstream not registered yet`(503) | `/_upstream` PUT 失败 —— 查 env.conf 里的 `ADMIN_SECRET` 和 `PROXY` |
 | PUT 返回 `forbidden`(403) | Worker 密钥与 env.conf 不一致 |
 | 本机访问不了 Worker URL | 网络封 `*.workers.dev` —— 给启动器设 `PROXY=`(外部 MCP 客户端不受影响) |
 

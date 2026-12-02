@@ -53,11 +53,21 @@ select the `dsh-gw-upstream` you just created → save.
 
 ### 4. Add the `ADMIN_SECRET`
 
+`ADMIN_SECRET` is **not a Cloudflare API token — it is a random passphrase you generate yourself**. Every time `start.sh` / `start.ps1` obtains a new ephemeral tunnel address it calls `PUT /_upstream` with this passphrase to register the address with the Worker, so strangers can't repoint your public entry.
+
+```bash
+# macOS / Linux
+openssl rand -hex 32
+
+# Windows (PowerShell)
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); ($b | ForEach-Object { $_.ToString('x2') }) -join ''
+```
+
 **Back to the worker → Settings → Variables and Secrets → Add →**
 type **Secret** → name **`ADMIN_SECRET`** →
 
 It is the only credential protecting `PUT /_upstream` — the endpoint that
-repoints the public URL at a new tunnel.
+repoints the public URL at a new tunnel. Copy the value somewhere before saving — Cloudflare hides Secret values after saving, and the next step needs exactly the same value in `env.conf` (the installer only auto-generates the owner PIN, not `ADMIN_SECRET`).
 ![Variables and Secrets → Add](../images/admin-secret-1.png)
 ![Type Secret + name ADMIN_SECRET](../images/admin-secret-2.png)
 
@@ -68,13 +78,13 @@ The worker's URL is shown on its overview page
 
 ```bash
 WORKER_PUBLIC_URL=https://dsh-gw.<subdomain>.workers.dev
-UPSTREAM_ADMIN_SECRET=<the same string as ADMIN_SECRET>
+ADMIN_SECRET=<the same string as the Worker's secret>
 ```
 
 WORKER_PUBLIC_URL is the red-boxed field below:
 ![worker overview page workers.dev URL](../images/env-conf-1.png)
 
-UPSTREAM_ADMIN_SECRET is the ADMIN_SECRET value set above.
+This env.conf `ADMIN_SECRET` must be the same value as the Worker's `ADMIN_SECRET` secret.
 
 ## Verify
 
@@ -101,7 +111,7 @@ curl "$WORKER_PUBLIC_URL/.well-known/oauth-protected-resource/chatgpt/mcp"
 | Symptom | Cause |
 |---|---|
 | `KV binding UPSTREAM is not configured` (500) | binding missing or misnamed — must be exactly `UPSTREAM` |
-| `upstream not registered yet` (503) after `start.sh` | the `/_upstream` PUT failed — check `UPSTREAM_ADMIN_SECRET` and `PROXY` in env.conf |
+| `upstream not registered yet` (503) after `start.sh` | the `/_upstream` PUT failed — check `ADMIN_SECRET` and `PROXY` in env.conf |
 | `forbidden` (403) on PUT | secret mismatch between Worker and env.conf |
 | Worker URL unreachable from your machine | network blocks `*.workers.dev` — set `PROXY=` for the launcher (external clients are unaffected) |
 

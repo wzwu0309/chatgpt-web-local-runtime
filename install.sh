@@ -60,7 +60,23 @@ if [ -f "$TARGET/env.conf" ]; then
   echo "  exists — kept"
 else
   cp "$TARGET/env.conf.example" "$TARGET/env.conf"
-  echo "  seeded from env.conf.example — fill in the secrets"
+  # The owner PIN is a purely local credential — safe to auto-generate.
+  # ADMIN_SECRET is NOT generated: it is a shared secret configured in the
+  # Cloudflare dashboard first, so the local copy must be filled manually.
+  if command -v openssl >/dev/null 2>&1; then
+    pin="$(openssl rand -hex 16)"
+    tmp="$(mktemp "$TARGET/.env.conf.tmp.XXXXXX")"
+    PIN_VALUE="$pin" awk '
+      /^DSH_MCP_GATEWAY_ADMIN_PIN=/ { print "DSH_MCP_GATEWAY_ADMIN_PIN=" ENVIRON["PIN_VALUE"]; next }
+      { print }
+    ' "$TARGET/env.conf" > "$tmp"
+    mv "$tmp" "$TARGET/env.conf"
+    chmod 600 "$TARGET/env.conf"
+    echo "  seeded from env.conf.example — PIN auto-generated; still fill ADMIN_SECRET/WORKER_PUBLIC_URL/CLOUDFLARED/PROXY"
+  else
+    chmod 600 "$TARGET/env.conf"
+    echo "  WARNING: openssl not found — seeded env.conf with placeholders; generate PIN and fill ADMIN_SECRET manually" >&2
+  fi
 fi
 
 cat <<EOF
@@ -68,7 +84,7 @@ cat <<EOF
 Installed to $TARGET
 
 Next:
-  1. edit $TARGET/env.conf            (PIN, WORKER_PUBLIC_URL, UPSTREAM_ADMIN_SECRET, PROXY?)
+  1. review $TARGET/env.conf            (ADMIN_SECRET, WORKER_PUBLIC_URL, CLOUDFLARED, PROXY? — PIN already generated)
   2. deploy worker/_worker.js on Cloudflare   (KV UPSTREAM + secret ADMIN_SECRET)
   3. put cloudflared at $TARGET/bin/cloudflared  (or set CLOUDFLARED in env.conf)
   4. $TARGET/start.sh

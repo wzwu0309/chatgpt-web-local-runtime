@@ -57,19 +57,50 @@ Push-Location $Target; try { & "$Target\.venv\Scripts\pip.exe" install -q -e ".[
 Write-Host '[3/4] DSH runtime (npm)'
 Push-Location "$Target\deploy\dsh-runtime"; try { & npm install --no-fund --no-audit } finally { Pop-Location }
 
+function New-LowerHexString([int]$ByteCount) {
+    $bytes = New-Object byte[] $ByteCount
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    try {
+        $rng.GetBytes($bytes)
+    } finally {
+        if ($null -ne $rng) { $rng.Dispose() }
+    }
+    return (($bytes | ForEach-Object { $_.ToString('x2') }) -join '')
+}
+
 Write-Host '[4/4] env.conf'
 if (Test-Path "$Target\env.conf") {
     Write-Host '  exists - kept'
 } else {
     Copy-Item "$Target\env.conf.example" "$Target\env.conf"
-    Write-Host '  seeded from env.conf.example - fill in the secrets'
+    # The owner PIN is a purely local credential - safe to auto-generate.
+    # ADMIN_SECRET is NOT generated: it is a shared secret configured in the
+    # Cloudflare dashboard first, so the local copy must be filled manually.
+    $pin = $null
+    try {
+        $pin = New-LowerHexString 16
+    } catch {
+        Write-Warning 'crypto random generation failed; seeded env.conf with placeholders - generate DSH_MCP_GATEWAY_ADMIN_PIN and fill ADMIN_SECRET manually'
+    }
+    if ($pin) {
+        $envConf = "$Target\env.conf"
+        $encoding = New-Object System.Text.UTF8Encoding -ArgumentList $false
+        $lines = [System.IO.File]::ReadAllLines($envConf, $encoding)
+        for ($i = 0; $i -lt $lines.Length; $i++) {
+            $lines[$i] = $lines[$i] -creplace '^DSH_MCP_GATEWAY_ADMIN_PIN=.*', "DSH_MCP_GATEWAY_ADMIN_PIN=$pin"
+        }
+        [System.IO.File]::WriteAllLines($envConf, $lines, $encoding)
+        Write-Host '  seeded from env.conf.example - PIN auto-generated; still fill ADMIN_SECRET/WORKER_PUBLIC_URL/CLOUDFLARED/PROXY'
+    } else {
+        Write-Host '  seeded from env.conf.example - fill in the secrets'
+    }
 }
 
 Write-Host ''
 Write-Host "Installed to $Target"
 Write-Host ''
 Write-Host 'Next:'
-Write-Host "  1. edit $Target\env.conf            (PIN, WORKER_PUBLIC_URL, UPSTREAM_ADMIN_SECRET, PROXY?)"
+Write-Host "  1. review $Target\env.conf            (ADMIN_SECRET, WORKER_PUBLIC_URL, CLOUDFLARED, PROXY? — PIN already generated)"
 Write-Host '  2. deploy worker\_worker.js on Cloudflare   (KV UPSTREAM + secret ADMIN_SECRET)'
 Write-Host "  3. put cloudflared.exe at $Target\bin\cloudflared.exe  (or set CLOUDFLARED in env.conf)"
 Write-Host "  4. powershell -ExecutionPolicy Bypass -File $Target\start.ps1"

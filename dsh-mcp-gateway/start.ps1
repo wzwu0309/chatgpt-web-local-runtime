@@ -109,10 +109,10 @@ Write-Host "  $TUNNEL_URL"
 Write-Host '[3/4] public origin'
 $curlProxy = @()
 if ($env:PROXY) { $curlProxy = @('--proxy', $env:PROXY) }
-if ($env:WORKER_PUBLIC_URL -and $env:UPSTREAM_ADMIN_SECRET) {
+if ($env:WORKER_PUBLIC_URL -and $env:ADMIN_SECRET) {
     $PUBLIC_URL = $env:WORKER_PUBLIC_URL
     & curl.exe -sf --max-time 15 @curlProxy -X PUT "$PUBLIC_URL/_upstream" `
-        -H "Authorization: Bearer $env:UPSTREAM_ADMIN_SECRET" -d $TUNNEL_URL | Out-Null
+        -H "Authorization: Bearer $env:ADMIN_SECRET" -d $TUNNEL_URL | Out-Null
     if ($LASTEXITCODE -eq 0) {
         Write-Host "  published to worker facade: $PUBLIC_URL"
     } else {

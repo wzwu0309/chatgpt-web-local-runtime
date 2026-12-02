@@ -106,10 +106,10 @@ echo "[3/4] public origin"
 # workers.dev may be unreachable direct; env.conf can set PROXY for outbound calls.
 CURL_PROXY_ARGS=()
 [ -n "${PROXY:-}" ] && CURL_PROXY_ARGS=(--proxy "$PROXY")
-if [ -n "${WORKER_PUBLIC_URL:-}" ] && [ -n "${UPSTREAM_ADMIN_SECRET:-}" ]; then
+if [ -n "${WORKER_PUBLIC_URL:-}" ] && [ -n "${ADMIN_SECRET:-}" ]; then
   PUBLIC_URL="$WORKER_PUBLIC_URL"
   if curl -sf --max-time 15 "${CURL_PROXY_ARGS[@]}" -X PUT "$PUBLIC_URL/_upstream" \
-      -H "Authorization: Bearer $UPSTREAM_ADMIN_SECRET" -d "$TUNNEL_URL" >/dev/null; then
+      -H "Authorization: Bearer $ADMIN_SECRET" -d "$TUNNEL_URL" >/dev/null; then
     echo "  published to worker facade: $PUBLIC_URL"
   else
     echo "  FAILED: worker upstream registration (check WORKER_PUBLIC_URL/PROXY/ADMIN_SECRET)" >&2
