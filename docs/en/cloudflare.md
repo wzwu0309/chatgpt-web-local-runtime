@@ -8,7 +8,7 @@ Cloudflare dashboard; the free tier is more than enough (100k
 requests/day, KV included).
 
 ```
-start.sh ──PUT /_upstream──> Worker (dsh-gw.<you>.workers.dev)
+start.mjs ──PUT /_upstream──> Worker (dsh-gw.<you>.workers.dev)
                                  │  stores tunnel URL in KV (UPSTREAM)
                                  ▼
 MCP clients ──all other requests──>  proxied verbatim to the current tunnel
@@ -53,7 +53,7 @@ select the `dsh-gw-upstream` you just created → save.
 
 ### 4. Add the `ADMIN_SECRET`
 
-`ADMIN_SECRET` is **not a Cloudflare API token — it is a random passphrase you generate yourself**. Every time `start.sh` / `start.ps1` obtains a new ephemeral tunnel address it calls `PUT /_upstream` with this passphrase to register the address with the Worker, so strangers can't repoint your public entry.
+`ADMIN_SECRET` is **not a Cloudflare API token — it is a random passphrase you generate yourself**. Every time `start.mjs` obtains a new ephemeral tunnel address it calls `PUT /_upstream` with this passphrase to register the address with the Worker, so strangers can't repoint your public entry.
 
 ```bash
 # macOS / Linux
@@ -71,7 +71,7 @@ repoints the public URL at a new tunnel. Copy the value somewhere before saving 
 ![Variables and Secrets → Add](../images/admin-secret-1.png)
 ![Type Secret + name ADMIN_SECRET](../images/admin-secret-2.png)
 
-### 5. Fill `~/.dsh-mcp-gateway/env.conf` (auto-created by install.sh / install.ps1)
+### 5. Fill `~/.dsh-mcp-gateway/env.conf` (auto-created by `node install.mjs`)
 
 The worker's URL is shown on its overview page
 (`https://dsh-gw.<subdomain>.workers.dev`). In env.conf:
@@ -97,7 +97,7 @@ curl -i -X PUT "$WORKER_PUBLIC_URL/_upstream" \
   -H "Authorization: Bearer wrong" -d "https://x.trycloudflare.com"
 ```
 
-Then run `start.sh` — its "published to worker facade" line means the PUT
+Then run `node start.mjs` — its "published to worker facade" line means the PUT
 succeeded. Final check (full chain Worker → tunnel → gateway):
 
 ```bash
@@ -111,7 +111,7 @@ curl "$WORKER_PUBLIC_URL/.well-known/oauth-protected-resource/chatgpt/mcp"
 | Symptom | Cause |
 |---|---|
 | `KV binding UPSTREAM is not configured` (500) | binding missing or misnamed — must be exactly `UPSTREAM` |
-| `upstream not registered yet` (503) after `start.sh` | the `/_upstream` PUT failed — check `ADMIN_SECRET` and `PROXY` in env.conf |
+| `upstream not registered yet` (503) after `start.mjs` | the `/_upstream` PUT failed — check `ADMIN_SECRET` and `PROXY` in env.conf |
 | `forbidden` (403) on PUT | secret mismatch between Worker and env.conf |
 | Worker URL unreachable from your machine | network blocks `*.workers.dev` — set `PROXY=` for the launcher (external clients are unaffected) |
 

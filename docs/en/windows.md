@@ -3,9 +3,9 @@
 English | [中文](../zh-CN/windows.md)
 
 Platform layer for the architecture in [architecture.md](architecture.md).
-`install.ps1` installs the `dsh-mcp-gateway\` payload as the deployment home
-at `%USERPROFILE%\.dsh-mcp-gateway` (any target via `-Target`; `start.ps1`
-self-locates).
+`node install.mjs` installs the `dsh-mcp-gateway\` payload as the deployment
+home at `%USERPROFILE%\.dsh-mcp-gateway` (any target via `--target`;
+`start.mjs` self-locates).
 
 ## Prerequisites
 
@@ -37,8 +37,8 @@ cd <repo>                      # wherever you keep the project
 #    toolchain is only needed on platforms without a matching prebuild.
 #    Re-run any time to refresh code — it never overwrites env.conf,
 #    state\, profile edits, or bin\cloudflared.exe.
-powershell -ExecutionPolicy Bypass -File .\install.ps1
-#                                -> %USERPROFILE%\.dsh-mcp-gateway  (-Target DIR to change)
+node install.mjs
+#                                -> %USERPROFILE%\.dsh-mcp-gateway  (--target DIR to change)
 
 #    The runtime version is pinned in deploy/dsh-runtime/package.json.
 #    After an upgrade, rerun the golden-path checks and review sandbox policy.
@@ -52,14 +52,14 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 cd "$env:USERPROFILE\.dsh-mcp-gateway"
 notepad env.conf               # fill WORKER_PUBLIC_URL and ADMIN_SECRET (PIN is auto-generated); point CLOUDFLARED at your
                                # exe or drop it at bin\cloudflared.exe
-powershell -ExecutionPolicy Bypass -File .\start.ps1
+node start.mjs
 ```
 
 Optional Devin: `devin\README.md` inside the deployment home — merge the
 package snippet into `home\profiles\web\package.json`, append the patch
 rows, set `DSH_SUBAGENT_DEVIN=1`, stop any running DSH host (the launcher
 reuses a healthy one, so it must be stopped once for the new plugin and
-gate to load), then re-run `start.ps1`.
+gate to load), then re-run `node start.mjs`.
 
 Point the ChatGPT developer-mode connector at `$WORKER_PUBLIC_URL/chatgpt/mcp`
 and complete OAuth with the owner PIN. Gemini can use
@@ -68,22 +68,23 @@ and complete OAuth with the owner PIN. Gemini can use
 
 ## Launch & operate
 
-- `start.ps1` is idempotent like start.sh: port-scoped process matching via
-  `Win32_Process` CommandLine, `Start-Process -WindowStyle Hidden` with log
-  redirection, tunnel-log truncate, `--allowed-host` per fresh hostname,
-  `/_upstream` PUT, gateway restart.
-- `start.ps1` substitutes `<DSH_GW_HOME>` in the cordis patch template and
-  emits `deploy/dsh/chatgpt-bridge.windows.resolved.cordis.yml` before
+- `start.mjs` is idempotent on Windows just like macOS: port-scoped process
+  matching via `Win32_Process` CommandLine, detached hidden children with
+  stdout/stderr merged into one log file, tunnel-log truncate,
+  `--allowed-host` per fresh hostname, `/_upstream` PUT, gateway restart.
+- `start.mjs` substitutes `<DSH_GW_HOME>` in the cordis patch template and
+  emits `deploy/dsh/chatgpt-bridge.resolved.cordis.yml` before
   launch — cordis `name:` fields must be literal, so the template ships a
   placeholder (forward slashes are fine for Node on Windows).
-- Child processes inherit the launcher environment, so `DSH_SUBAGENT_DEVIN=1` in
-  env.conf reaches the DSH host naturally — no source/export quirk like macOS.
+- `env.conf` is parsed by `start.mjs` as KEY=VALUE lines; the launcher
+  forwards what the DSH host needs explicitly (`DSH_SUBAGENT_DEVIN`
+  included) — same semantics as macOS.
 - If your network blocks `*.workers.dev`, set `PROXY=` in env.conf —
   `curl.exe` ships with Windows 10+ and supports `--proxy`.
 - Logs: `$env:TEMP\cloudflared.log`, `dsh-mcp-gateway.launch.log` —
   launch-level, truncated each start; `dsh-web-host.log` is truncated only
-  when the host launches (plus `*.err.log` siblings — `Start-Process`
-  splits stdout/stderr). Health: `GET /api/chatgpt-bridge/revision`.
+  when the host launches (stdout/stderr share the file). Health:
+  `GET /api/chatgpt-bridge/revision`.
 
 ## Platform notes
 

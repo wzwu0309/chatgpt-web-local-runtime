@@ -24,8 +24,8 @@ What enabling gives you:
    and set `devinPath` to your Devin CLI binary.
 3. Add `DSH_SUBAGENT_DEVIN=1` to `env.conf` — the bridge patch's `tool-subagent-devin`
    entry is gated on it (`disabled: !!js process.env.DSH_SUBAGENT_DEVIN !== '1'`).
-4. Stop any running DSH web host first; the launchers reuse a healthy host.
-   Re-run `start.sh` / `start.ps1` and check that `dsh_tool_catalog` lists
+4. Stop any running DSH web host first; the launcher reuses a healthy host.
+   Re-run `node start.mjs` and check that `dsh_tool_catalog` lists
    `subagent_devin`.
 
 Set `DSH_SUBAGENT_DEVIN=1` only **after** the plugin is installed — without the provider

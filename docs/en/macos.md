@@ -3,8 +3,9 @@
 English | [中文](../zh-CN/macos.md)
 
 Platform layer for the architecture in [architecture.md](architecture.md).
-`./install.sh` installs the `dsh-mcp-gateway/` payload as the deployment home
-at `~/.dsh-mcp-gateway` (any target via `--target`; `start.sh` self-locates).
+`node install.mjs` installs the `dsh-mcp-gateway/` payload as the deployment
+home at `~/.dsh-mcp-gateway` (any target via `--target`; `start.mjs`
+self-locates).
 
 ## Prerequisites
 
@@ -35,7 +36,7 @@ cd <repo>                      # wherever you keep the project
 #    toolchain needed on standard arches (allowScripts table is required).
 #    Re-run any time to refresh code — it never overwrites env.conf,
 #    state/, profile edits, or bin/cloudflared.
-./install.sh                   # -> ~/.dsh-mcp-gateway   (--target DIR to change)
+node install.mjs              # -> ~/.dsh-mcp-gateway   (--target DIR to change)
 
 #    The runtime version is pinned in deploy/dsh-runtime/package.json.
 #    After an upgrade, rerun the golden-path checks and review sandbox policy.
@@ -49,14 +50,14 @@ cd <repo>                      # wherever you keep the project
 cd ~/.dsh-mcp-gateway
 $EDITOR env.conf               # fill WORKER_PUBLIC_URL and ADMIN_SECRET (PIN is auto-generated); point CLOUDFLARED at your
                                # binary or drop it at bin/cloudflared
-./start.sh
+node start.mjs
 ```
 
 Optional Devin: `devin/README.md` inside the deployment home — merge the
 package snippet into `home/profiles/web/package.json`, append the patch
 rows, set `DSH_SUBAGENT_DEVIN=1`, stop any running DSH host (the launcher
 reuses a healthy one, so it must be stopped once for the new plugin and
-gate to load), then re-run `./start.sh`.
+gate to load), then re-run `node start.mjs`.
 
 Point the ChatGPT developer-mode connector at `$WORKER_PUBLIC_URL/chatgpt/mcp`
 and complete OAuth with the owner PIN. Gemini can use
@@ -65,7 +66,7 @@ and complete OAuth with the owner PIN. Gemini can use
 
 ## Launch & operate
 
-- `./start.sh` is idempotent — safe to re-run. Per run it: kills only processes
+- `node start.mjs` is idempotent — safe to re-run. Per run it: kills only processes
   matching our ports (`pkill -f` patterns include `--url ...:8766` /
   `--dsh-harness-url ...:3081`), reuses a live host, truncates the binary-prone
   tunnel log, launches `cloudflared --protocol http2`, extracts the new
@@ -74,9 +75,10 @@ and complete OAuth with the owner PIN. Gemini can use
 - If your network blocks `*.workers.dev`, set `PROXY=` in env.conf — the
   launcher's own outbound curls (upstream PUT, health check) go through it.
   External MCP clients reach the Worker from outside; unaffected.
-- `env.conf` is `source`d, not exported — values the DSH host needs must be
-  forwarded explicitly on the launch line (this is why `start.sh` passes
-  `DSH_SUBAGENT_DEVIN="${DSH_SUBAGENT_DEVIN:-}"`).
+- `env.conf` is parsed by `start.mjs` as KEY=VALUE lines and never exported
+  wholesale to children — values the DSH host needs are forwarded explicitly
+  on the launch line (this is why `start.mjs` injects `DSH_SUBAGENT_DEVIN`
+  into the host env).
 - Logs: `/tmp/cloudflared.log`, `/tmp/dsh-mcp-gateway.launch.log` —
   launch-level, truncated each start; `/tmp/dsh-web-host.log` is truncated
   only when the host launches (a reused host keeps appending).
@@ -89,8 +91,8 @@ and complete OAuth with the owner PIN. Gemini can use
 - **Shell tool: `bash`** — `dsh-bash-sandbox` + seatbelt, full confinement.
   `shell_session` (persistent bash over PTY) is available on POSIX.
 - **Plugin paths**: cordis patch `name:` fields must be literal — the patch
-  template uses `<DSH_GW_HOME>` placeholders; `start.sh` substitutes them
-  into `deploy/dsh/chatgpt-bridge.macos.resolved.cordis.yml` before launch.
+  template uses `<DSH_GW_HOME>` placeholders; `start.mjs` substitutes them
+  into `deploy/dsh/chatgpt-bridge.resolved.cordis.yml` before launch.
 - **Workspace roots**: the allowed root defaults to `~/data/workspace`, and
   the launch/fallback root to `~/data/workspace/default` (the bridge
   resolves via `os.homedir()`).

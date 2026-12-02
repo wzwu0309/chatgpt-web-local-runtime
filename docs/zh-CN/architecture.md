@@ -63,8 +63,8 @@ DSH ToolRuntime → bash/pwsh, read/write/edit, glob/grep, jobs, web,
 | Remote-worker 插件 | 上游未改（无轮询者时空转） | `dsh-mcp-gateway/dsh-remote-worker-plugin/` |
 | MCP 网关 | vendored 自 `siddhartha-yz/dsh-mcp-gateway`@`faf9606`(MIT),本地扩展已应用 | `dsh-mcp-gateway/pyproject.toml` + `src/` —— `gateway-local-changes.patch` 仅是早期历史记录 |
 | Worker 门面 | 自己写的 | `dsh-mcp-gateway/worker/_worker.js`（控制台配置: [cloudflare.md](cloudflare.md)) |
-| 安装器 | 自己写的 | `install.sh` / `install.ps1` —— 复制 `dsh-mcp-gateway/` 到部署目录，然后 venv + npm + 生成 env.conf；幂等 |
-| 启动器 | 自己写的 | `dsh-mcp-gateway/start.sh` / `start.ps1`（自定位 —— 载荷目录 = 部署目录） |
+| 安装器 | 自己写的 | `install.mjs` —— 复制 `dsh-mcp-gateway/` 到部署目录，然后 venv + npm + 生成 env.conf；幂等 |
+| 启动器 | 自己写的 | `dsh-mcp-gateway/start.mjs`（自定位 —— 载荷目录 = 部署目录） |
 | 配置 | 自己写的，含密钥 | `env.conf`（安装器由 `env.conf.example` 生成） |
 
 ### cordis patch 插入了什么
@@ -146,13 +146,13 @@ conversation 在允许子树内各自持根，重启不丢；持久条目加载�
 
 ## 运维注意事项（每一条都是承重点）
 
-1. **421 Invalid Host** —— Worker→tunnel 的请求 Host 是 tunnel 域名；网关 DNS-rebinding 防护只认 `workers.dev`。修：每次启动带 `--allowed-host <tunnel-host>`(start.sh 自动取）。
+1. **421 Invalid Host** —— Worker→tunnel 的请求 Host 是 tunnel 域名；网关 DNS-rebinding 防护只认 `workers.dev`。修：每次启动带 `--allowed-host <tunnel-host>`(start.mjs 自动取）。
 2. **530 / 隧道死亡** —— 这条网络掐 UDP;QUIC 隧道 ~10 分钟就断。修：`cloudflared --protocol http2`(TCP 7844)。
 3. **`/tmp/cloudflared.log` 变二进制** —— 被杀的写入进程留了 NUL 字节，`grep` 报 "Binary file matches"。修：启动前清空日志 + `grep -ao`。
-4. **`workers.dev` 直连不通** —— 本机网络封 `*.workers.dev`；出站调用（`PUT /_upstream`、健康检查）走 `PROXY`。只影响 start.sh 自己的几条 curl——外部 MCP 客户端从互联网直连 Worker 无阻碍。
+4. **`workers.dev` 直连不通** —— 本机网络封 `*.workers.dev`；出站调用（`PUT /_upstream`、健康检查）走 `PROXY`。只影响 start.mjs 自己的几条 curl——外部 MCP 客户端从互联网直连 Worker 无阻碍。
 5. **`--allowed-host` / OAuth SQLite** —— 网关需要本地源码改动；已预先打进 vendored 的 `dsh-mcp-gateway/src/`(editable 安装 → 改动即刻生效）。不要假设 `gateway-local-changes.patch` 覆盖这些及后续改动。
 6. **参数名错误伪装成"没权限"** —— 已在提示层修掉（callContract)。
-7. **重新安装不会重载 DSH host** —— 两个平台的启动器都会复用健康的 host。修改 bridge 或插件后，重新启动前先停掉已有的 host。只改 gateway 则不需要轮换 tunnel。
+7. **重新安装不会重载 DSH host** —— 启动器会复用健康的 host。修改 bridge 或插件后，重新启动前先停掉已有的 host。只改 gateway 则不需要轮换 tunnel。
 8. **会话钉死 `sandboxMode`** —— helper 会话保留创建时记录的 mode；部署级 `mode` 改动不回溯生效。但工作区根始终从 `session.header.cwd` 实时解析。
 9. **host 重启窗口 = "连续内部错误"** —— `:3081` 挂掉期间每个 `/call` 都 ECONNREFUSED。客户端报这个时先查 host 存活（`/api/chatgpt-bridge/revision`)。
 10. **Gemini 单会话 MCP 工具调用上限（实测）** —— 2026-11-26T04:53:26Z 在 Gemini 客户端 `1.147.6.1557 (1.147.6.1557)` 观察到：同一对话可访问 MCP 工具的次数会被客户端限制。具体阈值和报错原文未记录，官方文档也未说明；影响整个 MCP 工具面，不是本桥或某个工具的配额。使用中避免把任务拆成大量琐碎、重复调用；触发后先按客户端限制排查，不要误判为 gateway/DSH 故障。
@@ -162,11 +162,11 @@ conversation 在允许子树内各自持根，重启不丢；持久条目加载�
 
 平台相关的安装与启动在各平台指南里：
 
-- **macOS** → [macos.md](macos.md) —— `start.sh`、seatbelt、`bash`
-- **Windows** → [windows.md](windows.md) —— `start.ps1`、`windows-acl`、`pwsh`
+- **macOS** → [macos.md](macos.md) —— `start.mjs`、seatbelt、`bash`
+- **Windows** → [windows.md](windows.md) —— `start.mjs`、`windows-acl`、`pwsh`
 
-`dsh-mcp-gateway/` 载荷就是部署目录的内容；`install.sh` / `install.ps1`
-把它复制到 `~/.dsh-mcp-gateway`(`--target`/`-Target` 可改），然后执行
+`dsh-mcp-gateway/` 载荷就是部署目录的内容；`install.mjs`
+把它复制到 `~/.dsh-mcp-gateway`(`--target` 可改），然后执行
 标准安装：venv + editable 网关（vendored 上游 @faf9606 + 本地扩展）→
 npm runtime → 生成 `env.conf`。安装器幂等 —— 代码目录全量刷新（含删除），
 而 `env.conf`、`state/`、`home/profiles/web/*` 等用户文件永不被覆盖。
@@ -187,7 +187,7 @@ Cloudflare 的域名）可以免掉代理，但属可选。
 
 ## 运维（平台无关）
 
-- 启动器（`start.sh` / `start.ps1`）幂等：复用活着的
+- 启动器（`start.mjs`）幂等：复用活着的
   `:3081` host，进程清理只匹配我们的端口，清空 tunnel 日志，分配新的
   quick tunnel，按新主机名推 `--allowed-host`，PUT 到 Worker，重启网关。
 - 连接器 URL 不随 tunnel 轮换改变:ChatGPT 用

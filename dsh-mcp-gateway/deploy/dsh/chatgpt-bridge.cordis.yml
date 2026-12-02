@@ -1,7 +1,9 @@
-# Windows adaptation of the ChatGPT -> DSH bridge patch.
+# Unified cross-platform ChatGPT -> DSH bridge patch (macOS / Linux / Windows).
 # DSH plugin `name:` fields must be literal paths — <DSH_GW_HOME> is a
-# placeholder that start.ps1 substitutes with the real deployment directory
-# (forward slashes are valid in Node paths on Windows).
+# placeholder that start.mjs substitutes with the real deployment directory
+# (forward slashes are valid in Node paths on every OS).
+# vs upstream: browser-session tool disabled (its worker needs Linux
+# bwrap/AppArmor); remote-worker plugin kept but inert without pollers.
 - insert:
     - id: chatgpt-task-state
       name: <DSH_GW_HOME>/dsh-task-state-plugin/index.js

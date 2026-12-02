@@ -5,7 +5,7 @@
 //   2. Create KV namespace, bind it as  UPSTREAM
 //   3. Add secret  ADMIN_SECRET  (any random string; keep it in env.conf too)
 //
-// The local start.sh publishes the current cloudflared quick-tunnel origin
+// The local start.mjs publishes the current cloudflared quick-tunnel origin
 // through PUT /_upstream (Bearer ADMIN_SECRET); every other request is
 // proxied verbatim to that origin. OAuth issuer URLs stay self-consistent
 // because the gateway is started with --public-base-url=<this worker URL>.

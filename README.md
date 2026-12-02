@@ -49,11 +49,11 @@ The vendored gateway is only the protocol adapter; running it as a
   façade holding the connector origin; the launcher republishes the
   rotating quick-tunnel URL to it on every run (`PUT /_upstream`,
   protected by a Bearer secret), so connector URLs stay stable as tunnels rotate.
-- **One-command launchers.** `start.sh` / `start.ps1` are idempotent and
+- **One-command launcher.** `start.mjs` is idempotent and
   self-locating — reuse a live host, rotate the tunnel with the
   `--allowed-host` + `http2` workarounds baked in, publish upstream,
   restart the gateway. Daily use is one command, no re-setup.
-- **An idempotent installer.** `install.sh` / `install.ps1` copy the
+- **An idempotent installer.** `install.mjs` copies the
   payload, build the venv, install the npm runtime, and seed `env.conf`;
   re-runs refresh code only — config, state, profile edits, and
   `bin/cloudflared` are never touched.
@@ -74,8 +74,7 @@ payload** (`dsh-mcp-gateway/` — its name is its install target). One command
 installs it:
 
 ```bash
-./install.sh                  # -> ~/.dsh-mcp-gateway   (--target DIR to change)
-# Windows: powershell -ExecutionPolicy Bypass -File .\install.ps1
+node install.mjs              # -> ~/.dsh-mcp-gateway   (--target DIR to change)
 ```
 
 The installer copies the payload, creates the venv, installs the gateway and
@@ -88,15 +87,15 @@ docs/
   en/
     architecture.md          the reference doc — components, caveats (read this)
     cloudflare.md            Worker + KV + secret setup in the CF dashboard
-    macos.md                 macOS platform guide (install.sh, start.sh, seatbelt)
-    windows.md               Windows platform guide (install.ps1, start.ps1, acl)
+    macos.md                 macOS platform guide (install.mjs, start.mjs, seatbelt)
+    windows.md               Windows platform guide (install.mjs, start.mjs, acl)
   images/                    screenshots for cloudflare.md (shared by both languages)
   zh-CN/
     architecture.md          mirror of en/ in Chinese
     cloudflare.md            mirror of en/ in Chinese
     macos.md                 mirror of en/ in Chinese
     windows.md               mirror of en/ in Chinese
-install.sh / install.ps1     idempotent installers (copy + venv + npm + seed)
+install.mjs                  idempotent installer (copy + venv + npm + seed)
 dsh-mcp-gateway/             deployment payload -> installed as ~/.dsh-mcp-gateway
   README.md                  payload readme (also the pyproject readme)
   pyproject.toml             vendored gateway manifest ([upstream](https://github.com/siddhartha-yz/dsh-mcp-gateway) @faf9606, MIT)
@@ -104,12 +103,12 @@ dsh-mcp-gateway/             deployment payload -> installed as ~/.dsh-mcp-gatew
   LICENSE                    the gateway's MIT license
   gateway-local-changes.patch   historical record of early changes (current state lives in src/)
   env.conf.example           config template (installer seeds env.conf from it)
-  start.sh / start.ps1       self-locating idempotent launchers (macOS / Windows)
+  start.mjs                  self-locating idempotent launcher (macOS / Linux / Windows)
   worker/_worker.js          Cloudflare Worker façade (KV upstream + bearer PUT)
   deploy/
     dsh-runtime/package.json DSH npm runtime manifest (@deepseek-ai/dsh)
-    dsh/chatgpt-bridge.{macos,windows}.cordis.yml
-                             composition patches — <DSH_GW_HOME> placeholder
+    dsh/chatgpt-bridge.cordis.yml
+                             composition patch — <DSH_GW_HOME> placeholder
                              resolved by the launcher to *.resolved
   dsh-bridge-plugin/         bridge plugin (ours-modified) + capability profile
   dsh-task-state-plugin/     upstream plugin, unmodified
@@ -129,11 +128,11 @@ Runtime files land in the **install target**, not this repo: `env.conf`,
 
 ## TL;DR operating loop
 
-1. `./install.sh` (or `install.ps1`) → then edit `~/.dsh-mcp-gateway/env.conf`:
+1. `node install.mjs` → then edit `~/.dsh-mcp-gateway/env.conf`:
    PIN / Worker URL / secret / `PROXY` — the launcher itself must reach
    `workers.dev`; where it can't (e.g. mainland China), `PROXY` points at a
    local HTTP(S) proxy.
-2. `~/.dsh-mcp-gateway/start.sh` (or `start.ps1`) — boots host, rotates tunnel,
+2. `node ~/.dsh-mcp-gateway/start.mjs` — boots host, rotates tunnel,
    publishes upstream to the Worker (one-time setup:
    [cloudflare.md](docs/en/cloudflare.md)), restarts the gateway.
 3. Use the connector URL for your client:

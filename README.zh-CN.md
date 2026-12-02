@@ -20,7 +20,7 @@ Web Chat Agent（ChatGPT Web、Gemini 等） ──MCP+OAuth──> workers.dev 
 MCP 客户端需要**固定不变的连接器 URL**，而 quick tunnel 每次启动都在
 轮换。**Cloudflare Worker 门面**弥合这个缺口：它持有永久的
 `https://dsh-gw.<you>.workers.dev` origin，把当前 tunnel URL 存在 KV 里，
-`start.sh` 每次运行都重新发布（`PUT /_upstream`,Bearer 密钥保护）。
+`start.mjs` 每次运行都重新发布（`PUT /_upstream`,Bearer 密钥保护）。
 连接器路径也固定：ChatGPT 用 `/chatgpt/mcp`，Gemini 可用 `/gemini/mcp` 或
 `/mcp`，其中 `/mcp` 是标准通用入口。
 免费套餐够用 —— 控制台一次性配置：
@@ -46,10 +46,10 @@ vendored 网关只是协议适配层；让它作为**长期**连接器运转起�
   门面，持有连接器 origin；启动器每次运行把轮换的 quick-tunnel URL 重新
   发布给它(`PUT /_upstream`,Bearer 保护),各客户端的连接器 URL
   因此永远不变。
-- **一键启动器。** `start.sh` / `start.ps1` 幂等且自定位 —— 复用存活
+- **一键启动器。** `start.mjs` 幂等且自定位 —— 复用存活
   host、轮换 tunnel(`--allowed-host` + `http2` 的规避已内置)、发布
   上游、重启 gateway。日常使用就是一条命令，不用重新配置。
-- **幂等安装器。** `install.sh` / `install.ps1` 复制载荷、建 venv、装
+- **幂等安装器。** `install.mjs` 复制载荷、建 venv、装
   npm runtime、生成 `env.conf`;重跑只刷新代码 —— 配置、state、
   profile 改动、`bin/cloudflared` 永不被覆盖。
 - **验证过的组合。** cordis patch 精确挂载本桥所需插件（持久 shell、
@@ -66,8 +66,7 @@ vendored 网关只是协议适配层；让它作为**长期**连接器运转起�
 目录名就是安装目标）分开。一条命令完成安装：
 
 ```bash
-./install.sh                  # -> ~/.dsh-mcp-gateway(--target DIR 可改)
-# Windows: powershell -ExecutionPolicy Bypass -File .\install.ps1
+node install.mjs              # -> ~/.dsh-mcp-gateway(--target DIR 可改)
 ```
 
 安装器复制载荷、建 venv、装网关和 npm runtime、生成 `env.conf`。重跑只
@@ -79,15 +78,15 @@ docs/
   zh-CN/
     architecture.md          参考文档 —— 组件、运维注意事项(先读这个)
     cloudflare.md            CF 控制台里 Worker + KV + 密钥的配置
-    macos.md                 macOS 平台指南(install.sh、start.sh、seatbelt)
-    windows.md               Windows 平台指南(install.ps1、start.ps1、acl)
+    macos.md                 macOS 平台指南(install.mjs、start.mjs、seatbelt)
+    windows.md               Windows 平台指南(install.mjs、start.mjs、acl)
   images/                    cloudflare.md 的截图(两个语言共用)
   en/
     architecture.md          zh-CN/ 的英文原文
     cloudflare.md            zh-CN/ 的英文原文
     macos.md                 zh-CN/ 的英文原文
     windows.md               zh-CN/ 的英文原文
-install.sh / install.ps1     幂等安装器(复制 + venv + npm + 种子配置)
+install.mjs                  幂等安装器(复制 + venv + npm + 种子配置)
 dsh-mcp-gateway/             部署载荷 -> 装成 ~/.dsh-mcp-gateway
   README.md                  载荷自述(也是 pyproject 的 readme)
   pyproject.toml             vendored 网关清单([上游](https://github.com/siddhartha-yz/dsh-mcp-gateway) @faf9606,MIT)
@@ -95,11 +94,11 @@ dsh-mcp-gateway/             部署载荷 -> 装成 ~/.dsh-mcp-gateway
   LICENSE                    网关的 MIT license
   gateway-local-changes.patch   早期上游 delta 的历史记录(已应用；不再完整)
   env.conf.example           配置模板(安装器由此生成 env.conf)
-  start.sh / start.ps1       自定位幂等启动器(macOS / Windows)
+  start.mjs                  自定位幂等启动器(macOS / Linux / Windows)
   worker/_worker.js          Cloudflare Worker 门面(KV upstream + bearer PUT)
   deploy/
     dsh-runtime/package.json DSH npm runtime 清单(@deepseek-ai/dsh)
-    dsh/chatgpt-bridge.{macos,windows}.cordis.yml
+    dsh/chatgpt-bridge.cordis.yml
                              组合 patch —— <DSH_GW_HOME> 占位符,
                              启动器替换生成 *.resolved
   dsh-bridge-plugin/         bridge 插件(改过的版本)+ 能力画像
@@ -120,11 +119,11 @@ dsh-mcp-gateway/             部署载荷 -> 装成 ~/.dsh-mcp-gateway
 
 ## 日常操作速记
 
-1. `./install.sh`（或 `install.ps1`)→ 然后编辑
+1. `node install.mjs` → 然后编辑
    `~/.dsh-mcp-gateway/env.conf`:PIN / Worker URL / secret /
    `PROXY` —— 启动器本机必须能访问 `workers.dev`；直连不了时（如中国大陆）
    `PROXY` 指向一个本地 HTTP(S) 代理。
-2. `~/.dsh-mcp-gateway/start.sh`（或 `start.ps1`)——拉起 host、轮换 tunnel、
+2. `node ~/.dsh-mcp-gateway/start.mjs` ——拉起 host、轮换 tunnel、
    把上游发布到 Worker（一次性配置：
    [cloudflare.md](docs/zh-CN/cloudflare.md))、重启 gateway。
 3. 连接器 URL 永久不变：

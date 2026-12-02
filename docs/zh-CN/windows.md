@@ -2,9 +2,9 @@
 
 [English](../en/windows.md) | 中文
 
-[architecture.md](architecture.md) 中架构的平台层。`install.ps1` 把
+[architecture.md](architecture.md) 中架构的平台层。`node install.mjs` 把
 `dsh-mcp-gateway\` 载荷装成 `%USERPROFILE%\.dsh-mcp-gateway` 部署目录
-(`-Target` 可改目标；`start.ps1` 自定位)。
+(`--target` 可改目标；`start.mjs` 自定位)。
 
 ## 前置条件
 
@@ -34,8 +34,8 @@ cd <repo>                      # 项目目录
 #    prebuild 的平台上才需要工具链。
 #    任何时候重跑都只刷新代码 —— env.conf、state\、profile 改动、
 #    bin\cloudflared.exe 永不被覆盖。
-powershell -ExecutionPolicy Bypass -File .\install.ps1
-#                                -> %USERPROFILE%\.dsh-mcp-gateway(-Target 可改)
+node install.mjs
+#                                -> %USERPROFILE%\.dsh-mcp-gateway(--target DIR 可改)
 
 #    runtime 版本固定在 deploy/dsh-runtime/package.json;升级后需重跑
 #    golden-path 验证并重新评估 sandbox-policy 配置。
@@ -49,12 +49,12 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1
 cd "$env:USERPROFILE\.dsh-mcp-gateway"
 notepad env.conf               # 填 WORKER_PUBLIC_URL / ADMIN_SECRET（PIN 已自动生成）;CLOUDFLARED 指向你的 exe,
                                # 或把 exe 放到 bin\cloudflared.exe
-powershell -ExecutionPolicy Bypass -File .\start.ps1
+node start.mjs
 ```
 
 可选 Devin：部署目录里的 `devin\README.md` —— 把 package 片段合并进
 `home\profiles\web\package.json`、追加 patch 行、设 `DSH_SUBAGENT_DEVIN=1`；
-若 DSH host 已在运行，请先停止它，再重跑 `start.ps1`。
+若 DSH host 已在运行，请先停止它，再重跑 `node start.mjs`。
 
 把 ChatGPT 开发者模式连接器指向 `$WORKER_PUBLIC_URL/chatgpt/mcp`，用 owner PIN
 完成 OAuth。Gemini 可使用 `$WORKER_PUBLIC_URL/gemini/mcp` 或标准通用入口
@@ -62,21 +62,21 @@ powershell -ExecutionPolicy Bypass -File .\start.ps1
 
 ## 启动与运维
 
-- `start.ps1` 与 start.sh 一样幂等：经 `Win32_Process` CommandLine 做
-  端口级进程匹配，`Start-Process -WindowStyle Hidden` 加日志重定向，
+- `start.mjs` 与 macOS 上一样幂等：经 `Win32_Process` CommandLine 做
+  端口级进程匹配，分离子进程并把 stdout/stderr 合并进同一日志，
   清 tunnel 日志，按新主机名推 `--allowed-host`,PUT `/_upstream`，重启
   网关。
-- `start.ps1` 会替换 cordis patch 模板里的 `<DSH_GW_HOME>` 并生成
-  `deploy/dsh/chatgpt-bridge.windows.resolved.cordis.yml` 再启动 —— cordis 的
+- `start.mjs` 会替换 cordis patch 模板里的 `<DSH_GW_HOME>` 并生成
+  `deploy/dsh/chatgpt-bridge.resolved.cordis.yml` 再启动 —— cordis 的
   `name:` 必须是字面量，所以模板放占位符（正斜杠在 Windows 的 Node 里
   有效）。
-- 子进程继承启动器环境，env.conf 里的 `DSH_SUBAGENT_DEVIN=1` 自然到达 DSH
-  host —— 没有 macOS 那种 source/export 的坑。
+- `env.conf` 由 `start.mjs` 按 KEY=VALUE 解析；DSH host 需要的值由启动器
+  显式转发（如 `DSH_SUBAGENT_DEVIN`），与 macOS 行为一致。
 - 如果网络封了 `*.workers.dev`，在 env.conf 设 `PROXY=` —— Windows 10+
   自带 `curl.exe`，支持 `--proxy`。
 - 日志：`$env:TEMP\cloudflared.log`、`dsh-mcp-gateway.launch.log` ——
-  启动级，每次启动截断；`dsh-web-host.log` 只在启动 host 时截断（另有
-  `*.err.log` —— `Start-Process` 分流 stdout/stderr)。健康检查：
+  启动级，每次启动截断；`dsh-web-host.log` 只在启动 host 时截断
+  (stdout/stderr 合并进同一文件)。健康检查：
   `GET /api/chatgpt-bridge/revision`。
 
 ## 平台说明

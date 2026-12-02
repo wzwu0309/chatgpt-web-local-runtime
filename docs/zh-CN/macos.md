@@ -2,9 +2,9 @@
 
 [English](../en/macos.md) | 中文
 
-[architecture.md](architecture.md) 中架构的平台层。`./install.sh` 把
+[architecture.md](architecture.md) 中架构的平台层。`node install.mjs` 把
 `dsh-mcp-gateway/` 载荷装成 `~/.dsh-mcp-gateway` 部署目录（`--target`
-可改目标；`start.sh` 自定位）。
+可改目标；`start.mjs` 自定位）。
 
 ## 前置条件
 
@@ -35,7 +35,7 @@ cd <repo>                      # 项目目录
 #    (allowScripts 表必需)。
 #    任何时候重跑都只刷新代码 —— env.conf、state/、profile 改动、
 #    bin/cloudflared 永不被覆盖。
-./install.sh                   # -> ~/.dsh-mcp-gateway(--target DIR 可改)
+node install.mjs              # -> ~/.dsh-mcp-gateway(--target DIR 可改)
 
 #    runtime 版本固定在 deploy/dsh-runtime/package.json;升级后需重跑
 #    golden-path 验证并重新评估 sandbox-policy 配置。
@@ -49,12 +49,12 @@ cd <repo>                      # 项目目录
 cd ~/.dsh-mcp-gateway
 $EDITOR env.conf               # 填 WORKER_PUBLIC_URL / ADMIN_SECRET（PIN 已自动生成）;CLOUDFLARED 指向你的二进制,
                                # 或把二进制放到 bin/cloudflared
-./start.sh
+node start.mjs
 ```
 
 可选 Devin：部署目录里的 `devin/README.md` —— 把 package 片段合并进
 `home/profiles/web/package.json`、追加 patch 行、设 `DSH_SUBAGENT_DEVIN=1`；
-若 DSH host 已在运行，请先停止它，再重跑 `./start.sh`。
+若 DSH host 已在运行，请先停止它，再重跑 `node start.mjs`。
 
 把 ChatGPT 开发者模式连接器指向 `$WORKER_PUBLIC_URL/chatgpt/mcp`，用 owner PIN
 完成 OAuth。Gemini 可使用 `$WORKER_PUBLIC_URL/gemini/mcp` 或标准通用入口
@@ -62,7 +62,7 @@ $EDITOR env.conf               # 填 WORKER_PUBLIC_URL / ADMIN_SECRET（PIN 已�
 
 ## 启动与运维
 
-- `./start.sh` 幂等，可安全重跑。每次运行：只杀匹配我们端口的进程
+- `node start.mjs` 幂等，可安全重跑。每次运行：只杀匹配我们端口的进程
   (`pkill -f` 模式含 `--url ...:8766` / `--dsh-harness-url ...:3081`),
   复用活着的 host，清空易产生二进制的 tunnel 日志，以
   `cloudflared --protocol http2` 启动，提取新的 `*.trycloudflare.com`
@@ -71,8 +71,9 @@ $EDITOR env.conf               # 填 WORKER_PUBLIC_URL / ADMIN_SECRET（PIN 已�
 - 如果网络封了 `*.workers.dev`，在 env.conf 设 `PROXY=` —— 启动器自己的
   外发 curl（发布 upstream、健康检查）会走它。外部 MCP 客户端从互联网直连
   Worker,不受影响。
-- `env.conf` 是 `source` 而非 export —— DSH host 需要的值必须在启动行
-  显式转发（这就是 `start.sh` 传 `DSH_SUBAGENT_DEVIN="${DSH_SUBAGENT_DEVIN:-}"` 的原因）。
+- `env.conf` 由 `start.mjs` 按 KEY=VALUE 解析、不会整体 export 给子进程
+  —— DSH host 需要的值必须在启动行显式转发（这就是 `start.mjs` 往 host
+  env 里注入 `DSH_SUBAGENT_DEVIN` 的原因）。
 - 日志：`/tmp/cloudflared.log`、`/tmp/dsh-mcp-gateway.launch.log` ——
   启动级，每次启动截断；`/tmp/dsh-web-host.log` 只在启动 host 时截断
   （复用 host 时持续追加）。`/tmp/dsh-mcp-gateway.log` 是执行日志
@@ -84,8 +85,8 @@ $EDITOR env.conf               # 填 WORKER_PUBLIC_URL / ADMIN_SECRET（PIN 已�
 - **Shell 工具：`bash`** —— `dsh-bash-sandbox` + seatbelt，完整约束。
   `shell_session`（持久 bash PTY）在 POSIX 上可用。
 - **插件路径**:cordis patch 的 `name:` 必须是字面量 —— patch 模板用
-  `<DSH_GW_HOME>` 占位符，`start.sh` 启动前替换生成
-  `deploy/dsh/chatgpt-bridge.macos.resolved.cordis.yml`。
+  `<DSH_GW_HOME>` 占位符，`start.mjs` 启动前替换生成
+  `deploy/dsh/chatgpt-bridge.resolved.cordis.yml`。
 - **工作区根**：允许根默认 `~/data/workspace`，启动/回落根默认
   `~/data/workspace/default`(bridge 经 `os.homedir()` 解析）。
 - **可选 Devin**:`devin/` + `DSH_SUBAGENT_DEVIN=1`;`devinPath` 写绝对路径

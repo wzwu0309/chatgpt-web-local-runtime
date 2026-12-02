@@ -67,8 +67,8 @@ DSH ToolRuntime → bash/pwsh, read/write/edit, glob/grep, jobs, web,
 | Remote-worker plugin | upstream, unmodified (inert without pollers) | `dsh-mcp-gateway/dsh-remote-worker-plugin/` |
 | MCP gateway | vendored from `siddhartha-yz/dsh-mcp-gateway`@`faf9606` (MIT), local extensions applied | `dsh-mcp-gateway/pyproject.toml` + `src/` — `gateway-local-changes.patch` is a historical record only |
 | Worker façade | ours | `dsh-mcp-gateway/worker/_worker.js` (dashboard setup: [cloudflare.md](cloudflare.md)) |
-| Installer | ours | `install.sh` / `install.ps1` — copies `dsh-mcp-gateway/` to the deployment home, then venv + npm + env.conf seed; idempotent |
-| Launcher | ours | `dsh-mcp-gateway/start.sh` / `start.ps1` (self-locating — payload dir = deployment home) |
+| Installer | ours | `install.mjs` — copies `dsh-mcp-gateway/` to the deployment home, then venv + npm + env.conf seed; idempotent |
+| Launcher | ours | `dsh-mcp-gateway/start.mjs` (self-locating — payload dir = deployment home) |
 | Config | ours, secrets | `env.conf` (from `env.conf.example`, seeded by the installer) |
 
 ### What the cordis patch inserts
@@ -174,28 +174,28 @@ does not maintain a second allowlist.
 
 ## Operational caveats (each is a load-bearing detail)
 
-1. **421 Invalid Host** — Worker→tunnel requests carry the tunnel hostname; gateway DNS-rebinding protection allowed only `workers.dev`. Fix: `--allowed-host <tunnel-host>` per launch (start.sh derives it).
+1. **421 Invalid Host** — Worker→tunnel requests carry the tunnel hostname; gateway DNS-rebinding protection allowed only `workers.dev`. Fix: `--allowed-host <tunnel-host>` per launch (start.mjs derives it).
 2. **530 / tunnel death** — network throttles UDP; QUIC tunnels die in ~10 min. Fix: `cloudflared --protocol http2` (TCP 7844).
 3. **Binary `/tmp/cloudflared.log`** — killed writer left NULs; `grep` reported "Binary file matches". Fix: truncate log before launch + `grep -ao`.
-4. **`workers.dev` unreachable direct** — this network blocks `*.workers.dev`; outbound calls (`PUT /_upstream`, health check) go via `PROXY`. Only affects start.sh's own curls — external MCP clients reach the Worker from outside your network.
+4. **`workers.dev` unreachable direct** — this network blocks `*.workers.dev`; outbound calls (`PUT /_upstream`, health check) go via `PROXY`. Only affects start.mjs's own curls — external MCP clients reach the Worker from outside your network.
 5. **`--allowed-host` / OAuth SQLite** — gateway needed source patches; they ship pre-applied in the vendored `dsh-mcp-gateway/src/` (editable install → edits take effect). Do not assume `gateway-local-changes.patch` covers these or later changes.
 6. **Wrong-argument-name failures** masquerade as "no permission" — fixed in the prompt layer (callContract).
-7. **Reinstalling does not reload the DSH host** — Both launchers reuse a healthy host. After changing the bridge or its plugins, stop the existing host before relaunching. Gateway-only changes do not require a new tunnel.
+7. **Reinstalling does not reload the DSH host** — the launcher reuses a healthy host. After changing the bridge or its plugins, stop the existing host before relaunching. Gateway-only changes do not require a new tunnel.
 8. **Session-pinned `sandboxMode`** — helper sessions keep the mode recorded at creation; deployment-level `mode` changes don't retro-apply. Workspace root still resolves live from `session.header.cwd`.
 9. **Host restart window = "continuous internal errors"** — while `:3081` is down every `/call` ECONNREFUSEDs. If ChatGPT reports this, check host liveness first (`/api/chatgpt-bridge/revision`).
 10. **Gemini per-conversation MCP tool-call cap (observed)** — on 2026-11-26T04:53:26Z, Gemini client `1.147.6.1557 (1.147.6.1557)` limited the number of MCP tool accesses in one conversation. The exact threshold and error text were not captured, and no official quota is documented. This affects the whole MCP tool surface; it is not a bridge or per-tool quota. Avoid splitting work into many repetitive calls, and troubleshoot a hit as a client-side limit before blaming the gateway or DSH.
-11. **Changing extra writable roots requires a DSH host restart** — the launchers reuse a healthy host; the new env value is reliable only after the host restarts with the new patch. Already-running processes keep the permissions they started with.
+11. **Changing extra writable roots requires a DSH host restart** — the launcher reuses a healthy host; the new env value is reliable only after the host restarts with the new patch. Already-running processes keep the permissions they started with.
 
 ## Deployment
 
 Platform-specific install + launch lives in the per-OS guides:
 
-- **macOS** → [macos.md](macos.md) — `start.sh`, seatbelt, `bash`
-- **Windows** → [windows.md](windows.md) — `start.ps1`, `windows-acl`, `pwsh`
+- **macOS** → [macos.md](macos.md) — `start.mjs`, seatbelt, `bash`
+- **Windows** → [windows.md](windows.md) — `start.mjs`, `windows-acl`, `pwsh`
 
 The `dsh-mcp-gateway/` payload is the deployment-home content;
-`install.sh` / `install.ps1` copies it to `~/.dsh-mcp-gateway`
-(`--target`/`-Target` to override), then performs the standard install: venv
+`install.mjs` copies it to `~/.dsh-mcp-gateway`
+(`--target` to override), then performs the standard install: venv
 + editable gateway (vendored upstream @faf9606 with local extensions) → npm
 runtime → `env.conf` seed. The installer is idempotent — code dirs refresh
 (with deletions), while `env.conf`, `state/`, `home/profiles/web/*` and other
@@ -221,7 +221,7 @@ Cloudflare) removes the proxy need but is optional.
 
 ## Operations (platform-neutral)
 
-- The launcher (`start.sh` / `start.ps1`) is idempotent: it
+- The launcher (`start.mjs`) is idempotent: it
   reuses a live `:3081` host, kills only processes matching our ports,
   truncates the tunnel log, allocates a fresh quick tunnel, derives
   `--allowed-host` from the new hostname, PUTs it to the Worker, and restarts
