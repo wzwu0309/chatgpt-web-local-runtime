@@ -153,25 +153,32 @@ const envConf = path.join(target, 'env.conf')
 if (fs.existsSync(envConf)) {
   console.log('  exists — kept')
 } else {
-  // The owner PIN is a purely local credential — safe to auto-generate.
+  // Both local credentials (owner PIN for public OAuth mode, service token for
+  // --local mode) are purely local and safe to auto-generate.
   // ADMIN_SECRET is NOT generated: it is a shared secret configured in the
   // Cloudflare dashboard first, so the local copy must be filled manually.
   const pin = crypto.randomBytes(16).toString('hex')
+  const serviceToken = crypto.randomBytes(32).toString('hex')
   const content = fs.readFileSync(path.join(target, 'env.conf.example'), 'utf8')
     .replace(/^DSH_MCP_GATEWAY_ADMIN_PIN=.*/m, `DSH_MCP_GATEWAY_ADMIN_PIN=${pin}`)
+    .replace(/^DSH_MCP_SERVICE_TOKEN=.*/m, `DSH_MCP_SERVICE_TOKEN=${serviceToken}`)
   const tmp = `${envConf}.tmp.${process.pid}`
   fs.writeFileSync(tmp, content, { mode: 0o600 })
   fs.renameSync(tmp, envConf)
   if (!isWin) fs.chmodSync(envConf, 0o600)
-  console.log('  seeded from env.conf.example — PIN auto-generated; still fill ADMIN_SECRET/WORKER_PUBLIC_URL/CLOUDFLARED/PROXY')
+  console.log('  seeded from env.conf.example — PIN & DSH_MCP_SERVICE_TOKEN auto-generated')
 }
 
 console.log(`
 Installed to ${target}
 
 Next:
-  1. review ${path.join(target, 'env.conf')}            (ADMIN_SECRET, WORKER_PUBLIC_URL, CLOUDFLARED, PROXY? — PIN already generated)
-  2. deploy worker/_worker.js on Cloudflare   (KV UPSTREAM + secret ADMIN_SECRET)
-  3. put cloudflared at ${path.join(target, 'bin', isWin ? 'cloudflared.exe' : 'cloudflared')}  (or set CLOUDFLARED in env.conf)
-  4. node ${path.join(target, 'start.mjs')}
+  Public OAuth mode (standalone):
+    1. review ${path.join(target, 'env.conf')}            (ADMIN_SECRET, WORKER_PUBLIC_URL, CLOUDFLARED, PROXY? — PIN already generated)
+    2. deploy worker/_worker.js on Cloudflare   (KV UPSTREAM + secret ADMIN_SECRET)
+    3. put cloudflared at ${path.join(target, 'bin', isWin ? 'cloudflared.exe' : 'cloudflared')}  (or set CLOUDFLARED in env.conf)
+    4. node ${path.join(target, 'start.mjs')}
+
+  Local static-Bearer mode (behind MCPHub / local MCP clients, no Cloudflare needed):
+    node ${path.join(target, 'start.mjs')} --local
 `)

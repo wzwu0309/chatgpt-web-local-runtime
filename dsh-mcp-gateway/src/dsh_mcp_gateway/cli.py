@@ -12,6 +12,11 @@ from urllib.parse import urlparse
 
 from .gateway_app import EmbeddedOAuthGateway, default_exposure_mounts
 from .harness_bridge import HarnessBridgeClient
+from .local_app import (
+    MIN_SERVICE_TOKEN_LEN,
+    LocalBearerGateway,
+    build_loopback_transport_security,
+)
 from .remote_worker_edge import install_remote_worker_routes
 
 
@@ -107,7 +112,16 @@ def install_health_routes(server, harness_bridge) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="dsh-mcp-gateway",
-        description="Expose DSH Harness capabilities as an OAuth-protected MCP server.",
+        description="Expose DSH Harness capabilities as an OAuth or local static-Bearer MCP server.",
+    )
+    parser.add_argument(
+        "--mode",
+        choices=("oauth", "local"),
+        default="oauth",
+        help=(
+            "Gateway auth/exposure mode. oauth (default) serves the public OAuth gateway; "
+            "local serves a loopback static-Bearer MCP endpoint without OAuth or remote-worker routes."
+        ),
     )
     parser.add_argument(
         "--dsh-harness-url",
@@ -133,8 +147,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--public-base-url",
-        required=True,
-        help="Public HTTPS origin used as OAuth issuer, for example https://gateway.example.com.",
+        default=None,
+        help="Public HTTPS origin used as OAuth issuer (required in oauth mode), for example https://gateway.example.com.",
     )
     parser.add_argument(
         "--allowed-host",
@@ -150,7 +164,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--state-dir",
         default=".dsh-mcp-gateway",
-        help="Directory for persistent OAuth state.",
+        help="Directory for persistent OAuth state (oauth mode only).",
     )
     parser.add_argument("--bind-host", default="127.0.0.1")
     parser.add_argument(
@@ -158,7 +172,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Explicitly allow the plain-HTTP gateway listener to bind beyond loopback.",
     )
-    parser.add_argument("--port", type=int, default=8766)
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help="Local TCP port to listen on (defaults to 8766 in oauth mode, 18766 in local mode).",
+    )
     parser.add_argument(
         "--max-registered-clients",
         type=int,
@@ -182,14 +201,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    if args.port <= 0 or args.port > 65535:
+    port = args.port if args.port is not None else (18766 if args.mode == "local" else 8766)
+    if port <= 0 or port > 65535:
         raise SystemExit("--port must be in [1, 65535]")
-    if args.max_registered_clients <= 0:
-        raise SystemExit("--max-registered-clients must be positive")
-    if args.max_client_metadata_bytes <= 0:
-        raise SystemExit("--max-client-metadata-bytes must be positive")
-    if args.max_registration_request_bytes <= 0:
-        raise SystemExit("--max-registration-request-bytes must be positive")
     if not args.allow_non_loopback_bind:
         try:
             bind_is_loopback = args.bind_host == "localhost" or ipaddress.ip_address(args.bind_host).is_loopback
@@ -199,8 +213,75 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise SystemExit(
                 "--bind-host must be loopback unless --allow-non-loopback-bind is explicitly supplied"
             )
+    if not args.dsh_harness_url:
+        raise SystemExit("--dsh-harness-url is required")
+
+    try:
+        harness_bridge = HarnessBridgeClient(args.dsh_harness_url)
+    except ValueError as exc:
+        raise SystemExit(f"invalid --dsh-harness-url: {exc}") from exc
+
+    exposure_mounts = default_exposure_mounts()
+
+    if args.mode == "local":
+        if args.public_base_url:
+            raise SystemExit("--public-base-url is not used in --mode local")
+        if args.experimental_chatgpt_web_companion:
+            raise SystemExit("--experimental-chatgpt-web-companion is not supported in --mode local")
+        service_token = os.environ.get("DSH_MCP_SERVICE_TOKEN", "").strip()
+        if len(service_token) < MIN_SERVICE_TOKEN_LEN:
+            raise SystemExit(
+                f"DSH_MCP_SERVICE_TOKEN is required in --mode local and must be at least {MIN_SERVICE_TOKEN_LEN} characters"
+            )
+        try:
+            import uvicorn
+
+            transport_security = build_loopback_transport_security(args.allowed_host)
+        except ImportError as exc:
+            raise SystemExit("install dsh-mcp-gateway[server] to run the HTTP MCP gateway") from exc
+
+        exec_log = Path(
+            os.environ.get("DSH_MCP_GATEWAY_EXEC_LOG")
+            or (Path(tempfile.gettempdir()) if os.name == "nt" else Path("/tmp")) / "dsh-mcp-gateway-local.log"
+        )
+        gateway = LocalBearerGateway(
+            harness_bridge,
+            service_token,
+            mounts=exposure_mounts,
+            project_dsh_tools=args.tool_surface == "projected",
+        )
+        install_health_routes(gateway, harness_bridge)
+        print(
+            f"DSH Harness bridge configured at {harness_bridge.base_url}; mode=local (static Bearer); "
+            f"tool surface={args.tool_surface}"
+        )
+        print(f"MCP gateway listening on http://{args.bind_host}:{port} with mounts /chatgpt/mcp, /gemini/mcp, /mcp")
+        print(f"Execution log: {exec_log} (bounded to 8 MiB)", flush=True)
+        app = gateway.build_app(
+            json_response=True,
+            transport_security=transport_security,
+            host=args.bind_host,
+        )
+        uvicorn_config = uvicorn.Config(
+            app,
+            host=args.bind_host,
+            port=port,
+            log_level="info",
+            log_config=_execution_log_config(exec_log),
+        )
+        uvicorn.Server(uvicorn_config).run()
+        return 0
+
+    if args.max_registered_clients <= 0:
+        raise SystemExit("--max-registered-clients must be positive")
+    if args.max_client_metadata_bytes <= 0:
+        raise SystemExit("--max-client-metadata-bytes must be positive")
+    if args.max_registration_request_bytes <= 0:
+        raise SystemExit("--max-registration-request-bytes must be positive")
 
     public_base = args.public_base_url
+    if not public_base:
+        raise SystemExit("--public-base-url is required in --mode oauth")
     parsed_public = urlparse(public_base)
     if parsed_public.scheme != "https" or not parsed_public.hostname:
         raise SystemExit("--public-base-url must be an absolute https:// origin")
@@ -222,8 +303,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     admin_pin = os.environ.get("DSH_MCP_GATEWAY_ADMIN_PIN", "")
     if not admin_pin:
         raise SystemExit("DSH_MCP_GATEWAY_ADMIN_PIN is required")
-    if not args.dsh_harness_url:
-        raise SystemExit("--dsh-harness-url is required")
 
     try:
         from .oauth import EmbeddedOAuthConfig
@@ -232,13 +311,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ImportError as exc:
         raise SystemExit("install dsh-mcp-gateway[server] to run the HTTP/OAuth gateway") from exc
 
-    try:
-        harness_bridge = HarnessBridgeClient(args.dsh_harness_url)
-    except ValueError as exc:
-        raise SystemExit(f"invalid --dsh-harness-url: {exc}") from exc
-
     state_dir = Path(args.state_dir).absolute()
-    exposure_mounts = default_exposure_mounts()
     oauth = EmbeddedOAuthConfig(
         issuer_url=public_base,
         resource_url=f"{public_base}/mcp",
@@ -271,7 +344,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"DSH Harness bridge configured at {harness_bridge.base_url}; ChatGPT remains the reasoning agent; "
         f"tool surface={args.tool_surface}"
     )
-    print(f"MCP gateway listening on http://{args.bind_host}:{args.port} with mounts /chatgpt/mcp, /gemini/mcp, /mcp")
+    print(f"MCP gateway listening on http://{args.bind_host}:{port} with mounts /chatgpt/mcp, /gemini/mcp, /mcp")
     print(f"OAuth issuer: {oauth.issuer_url}")
     print(f"Execution log: {exec_log} (bounded to 8 MiB)", flush=True)
     app = gateway.build_app(
@@ -282,7 +355,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     uvicorn_config = uvicorn.Config(
         app,
         host=args.bind_host,
-        port=args.port,
+        port=port,
         log_level="info",
         log_config=_execution_log_config(exec_log),
     )

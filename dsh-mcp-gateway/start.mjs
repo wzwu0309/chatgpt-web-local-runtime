@@ -1,8 +1,11 @@
 #!/usr/bin/env node
-// Boot the whole ChatGPT -> DSH bridge stack (macOS / Linux / Windows):
-//   DSH web host :3081  ->  cloudflared quick tunnel  ->  gateway :8766
-// If a Cloudflare Worker facade is configured in env.conf, the fresh tunnel
-// URL is published to it and the public origin stays fixed.
+// Boot the ChatGPT -> DSH bridge stack (macOS / Linux / Windows):
+//
+//   node start.mjs           public OAuth mode (default):
+//                            DSH host :3081 -> quick tunnel -> Worker -> OAuth gateway :8766
+//   node start.mjs --local   local static-Bearer mode (for MCPHub / local MCP clients):
+//                            DSH host :3081 -> static-Bearer gateway :18766 (no tunnel/OAuth)
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -13,9 +16,40 @@ const isWin = process.platform === 'win32'
 const GW_HOME = path.dirname(fileURLToPath(import.meta.url))
 process.chdir(GW_HOME)
 
+function fail(msg) {
+  console.error(msg)
+  process.exit(1)
+}
+
+// --- CLI args -----------------------------------------------------------------
+let MODE = 'public'
+const argv = process.argv.slice(2)
+for (let i = 0; i < argv.length; i++) {
+  const a = argv[i]
+  if (a === '--local') {
+    MODE = 'local'
+  } else if (a === '--mode') {
+    const val = argv[++i] ?? fail('missing value for --mode (expected public|local)')
+    if (val === 'local') MODE = 'local'
+    else if (val === 'public' || val === 'oauth') MODE = 'public'
+    else fail(`unknown --mode value: ${val} (expected public|local)`)
+  } else if (a.startsWith('--mode=')) {
+    const val = a.slice('--mode='.length)
+    if (val === 'local') MODE = 'local'
+    else if (val === 'public' || val === 'oauth') MODE = 'public'
+    else fail(`unknown --mode value: ${val} (expected public|local)`)
+  } else if (a === '-h' || a === '--help') {
+    console.log('usage: node start.mjs [--local | --mode public|local]')
+    process.exit(0)
+  } else {
+    console.error(`unknown arg: ${a}`)
+    process.exit(2)
+  }
+}
+
 // --- env.conf (KEY=VALUE lines, # comments) -----------------------------------
-// Parsed into a local map instead of mutating process.env — ADMIN_SECRET must
-// never leak into child process environments.
+// Parsed into a local map instead of mutating process.env — auth secrets must
+// never leak into unrelated child process environments.
 const conf = {}
 const confPath = path.join(GW_HOME, 'env.conf')
 if (fs.existsSync(confPath)) {
@@ -30,11 +64,35 @@ if (fs.existsSync(confPath)) {
     conf[m[1].trim()] = v
   }
 }
-const cfg = (key, fallback = '') => conf[key] ?? process.env[key] ?? fallback
+const cfg = (key, fallback = '') => conf[key] || process.env[key] || fallback
+
+function ensureLocalServiceToken() {
+  const existing = cfg('DSH_MCP_SERVICE_TOKEN')
+  if (existing && !existing.includes('<') && !existing.includes('>')) return existing
+  const token = crypto.randomBytes(32).toString('hex')
+  if (fs.existsSync(confPath)) {
+    const raw = fs.readFileSync(confPath, 'utf8')
+    let next
+    if (/^DSH_MCP_SERVICE_TOKEN=/m.test(raw)) {
+      next = raw.replace(/^DSH_MCP_SERVICE_TOKEN=.*/m, `DSH_MCP_SERVICE_TOKEN=${token}`)
+    } else {
+      const sep = raw.length && !raw.endsWith('\n') ? '\n' : ''
+      next = `${raw}${sep}\n# Auto-generated static Bearer token for --local mode\nDSH_MCP_SERVICE_TOKEN=${token}\n`
+    }
+    const tmp = `${confPath}.tmp.${process.pid}`
+    fs.writeFileSync(tmp, next, { mode: 0o600 })
+    fs.renameSync(tmp, confPath)
+    if (!isWin) fs.chmodSync(confPath, 0o600)
+    console.log('env.conf: generated DSH_MCP_SERVICE_TOKEN')
+  }
+  conf.DSH_MCP_SERVICE_TOKEN = token
+  return token
+}
 
 const DSH_HOME_DIR = cfg('DSH_HOME_DIR', path.join(GW_HOME, 'home'))
 const DSH_HOST_PORT = cfg('DSH_HOST_PORT', '3081')
 const GATEWAY_PORT = cfg('GATEWAY_PORT', '8766')
+const LOCAL_GATEWAY_PORT = cfg('LOCAL_GATEWAY_PORT', '18766')
 const WORKSPACE_ALLOWED_ROOT = cfg('WORKSPACE_ALLOWED_ROOT', path.join(os.homedir(), 'data', 'workspace'))
 const CLOUDFLARED = cfg('CLOUDFLARED', path.join(GW_HOME, 'bin', isWin ? 'cloudflared.exe' : 'cloudflared'))
 const DSH_BIN = path.join(GW_HOME, 'deploy', 'dsh-runtime', 'node_modules', '.bin', isWin ? 'dsh.cmd' : 'dsh')
@@ -46,11 +104,6 @@ const WORKER_PUBLIC_URL = cfg('WORKER_PUBLIC_URL')
 const ADMIN_SECRET = cfg('ADMIN_SECRET')
 const curlBin = isWin ? 'curl.exe' : 'curl'
 
-function fail(msg) {
-  console.error(msg)
-  process.exit(1)
-}
-
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // cordis `name:` fields must be literal paths — substitute <DSH_GW_HOME>.
@@ -59,9 +112,7 @@ fs.writeFileSync(PATCH_YML,
   fs.readFileSync(path.join(GW_HOME, 'deploy', 'dsh', 'chatgpt-bridge.cordis.yml'), 'utf8')
     .replace(/<DSH_GW_HOME>/g, GW_HOME.replace(/\\/g, '/')))
 
-// --- preflight ----------------------------------------------------------------
-const PIN = cfg('DSH_MCP_GATEWAY_ADMIN_PIN')
-if (!PIN) fail('env.conf must set DSH_MCP_GATEWAY_ADMIN_PIN')
+// --- shared preflight ---------------------------------------------------------
 if (!fs.existsSync(WORKSPACE_ALLOWED_ROOT) || !fs.statSync(WORKSPACE_ALLOWED_ROOT).isDirectory()) {
   fail(`WORKSPACE_ALLOWED_ROOT '${WORKSPACE_ALLOWED_ROOT}' does not exist.\nCreate it or set WORKSPACE_ALLOWED_ROOT in env.conf.`)
 }
@@ -80,10 +131,22 @@ try {
     { env: { ...process.env, DSH_SANDBOX_ADDITIONAL_WRITABLE_ROOTS: cfg('DSH_SANDBOX_ADDITIONAL_WRITABLE_ROOTS') }, stdio: 'inherit' })
   if (r.status !== 0) fail('Fix DSH_SANDBOX_ADDITIONAL_WRITABLE_ROOTS in env.conf.')
 }
-if (/[/\\]/.test(CLOUDFLARED)
-    ? !fs.existsSync(CLOUDFLARED)
-    : spawnSync(CLOUDFLARED, ['--version'], { stdio: 'ignore' }).error) {
-  fail(`cloudflared not found at '${CLOUDFLARED}' — put the binary there or set CLOUDFLARED in env.conf.`)
+
+let PIN = ''
+let SERVICE_TOKEN = ''
+if (MODE === 'local') {
+  SERVICE_TOKEN = ensureLocalServiceToken()
+  if (SERVICE_TOKEN.length < 16) {
+    fail('DSH_MCP_SERVICE_TOKEN must be at least 16 characters')
+  }
+} else {
+  PIN = cfg('DSH_MCP_GATEWAY_ADMIN_PIN')
+  if (!PIN) fail('env.conf must set DSH_MCP_GATEWAY_ADMIN_PIN')
+  if (/[/\\]/.test(CLOUDFLARED)
+      ? !fs.existsSync(CLOUDFLARED)
+      : spawnSync(CLOUDFLARED, ['--version'], { stdio: 'ignore' }).error) {
+    fail(`cloudflared not found at '${CLOUDFLARED}' — put the binary there or set CLOUDFLARED in env.conf.`)
+  }
 }
 
 // --- cross-platform process helpers -------------------------------------------
@@ -127,10 +190,9 @@ function isRunningByPattern(regexStr) {
   return spawnSync('pgrep', ['-f', regexStr], { stdio: 'ignore' }).status === 0
 }
 
-async function probeBridge() {
+async function probeUrl(url) {
   try {
-    const r = await fetch(`http://127.0.0.1:${DSH_HOST_PORT}/api/chatgpt-bridge/revision`,
-      { signal: AbortSignal.timeout(2000) })
+    const r = await fetch(url, { signal: AbortSignal.timeout(2000) })
     return r.ok
   } catch {
     return false
@@ -141,11 +203,13 @@ function curlOk(args) {
   return spawnSync(curlBin, args, { stdio: ['ignore', 'ignore', 'inherit'] }).status === 0
 }
 
-// --- clean child envs -----------------------------------------------------------
-// baseEnv strips ADMIN_SECRET so neither the DSH host nor the gateway ever
-// sees it — it is only used by this script's own curl PUT to the Worker.
+// --- clean child envs ---------------------------------------------------------
+// baseEnv strips all auth secrets so the DSH host never sees ADMIN_SECRET,
+// the OAuth PIN, or the local static-Bearer service token.
 const baseEnv = { ...process.env }
 delete baseEnv.ADMIN_SECRET
+delete baseEnv.DSH_MCP_GATEWAY_ADMIN_PIN
+delete baseEnv.DSH_MCP_SERVICE_TOKEN
 
 // Windows env keeps the original key casing (usually `Path`) — reuse it so
 // the child env doesn't end up with duplicate Path + PATH entries.
@@ -163,25 +227,60 @@ const dshEnv = {
 const permissionMode = cfg('DSH_PERMISSION_MODE')
 if (permissionMode) dshEnv.DSH_PERMISSION_MODE = permissionMode
 
-const gatewayEnv = { ...baseEnv, DSH_MCP_GATEWAY_ADMIN_PIN: PIN }
-
-// --- launch ---------------------------------------------------------------------
-// Startup-level logs are truncated on each launch; the gateway's
-// execution log rotates by size inside the process instead.
-console.log(`[1/4] DSH web host :${DSH_HOST_PORT}`)
+// --- step 1: shared DSH web host ----------------------------------------------
+const totalSteps = MODE === 'local' ? 2 : 4
+console.log(`[1/${totalSteps}] DSH web host :${DSH_HOST_PORT}`)
+const bridgeProbe = `http://127.0.0.1:${DSH_HOST_PORT}/api/chatgpt-bridge/revision`
 const hostLog = path.join(LOG_DIR, 'dsh-web-host.log')
-if (!await probeBridge()) {
+if (!await probeUrl(bridgeProbe)) {
   spawnDetached(DSH_BIN,
     ['--profile', 'web', '--patch', PATCH_YML, '--host', '127.0.0.1', '--port', String(DSH_HOST_PORT), '--no-open'],
     { cwd: WORKSPACE, env: dshEnv, logFile: hostLog, cmdWrapOnWin: true })
-  for (let i = 0; i < 30 && !await probeBridge(); i++) await sleep(2000)
+  for (let i = 0; i < 30 && !await probeUrl(bridgeProbe); i++) await sleep(2000)
 }
-if (await probeBridge()) {
+if (await probeUrl(bridgeProbe)) {
   console.log('  ok')
 } else {
   fail(`  FAILED — see ${hostLog}`)
 }
 
+// --- local mode: static-Bearer MCP listener only ------------------------------
+if (MODE === 'local') {
+  console.log(`[2/2] local MCP gateway 127.0.0.1:${LOCAL_GATEWAY_PORT} (static Bearer, no OAuth)`)
+  const localLog = path.join(LOG_DIR, 'dsh-mcp-gateway-local.launch.log')
+  stopByPattern(`dsh-mcp-gateway.*--mode local.*--port ${LOCAL_GATEWAY_PORT}`)
+  await sleep(500)
+  spawnDetached(GATEWAY_BIN,
+    ['--mode', 'local',
+     '--dsh-harness-url', `http://127.0.0.1:${DSH_HOST_PORT}`,
+     '--bind-host', '127.0.0.1',
+     '--port', String(LOCAL_GATEWAY_PORT)],
+    { cwd: GW_HOME, env: { ...baseEnv, DSH_MCP_SERVICE_TOKEN: SERVICE_TOKEN }, logFile: localLog })
+
+  const readyProbe = `http://127.0.0.1:${LOCAL_GATEWAY_PORT}/readyz`
+  let ready = false
+  for (let i = 0; i < 15; i++) {
+    await sleep(500)
+    if (await probeUrl(readyProbe)) {
+      ready = true
+      break
+    }
+  }
+  if (!ready) fail(`  FAILED — see ${localLog}`)
+  console.log('  ok')
+
+  console.log('')
+  console.log(`ChatGPT MCP URL (conversation binding) : http://127.0.0.1:${LOCAL_GATEWAY_PORT}/chatgpt/mcp`)
+  console.log(`Generic MCP URL (per-call workspace)   : http://127.0.0.1:${LOCAL_GATEWAY_PORT}/mcp`)
+  console.log(`Health / readiness                     : http://127.0.0.1:${LOCAL_GATEWAY_PORT}/healthz | /readyz`)
+  console.log('Auth header                            : Authorization: Bearer <DSH_MCP_SERVICE_TOKEN in env.conf>')
+  if (!isWin) {
+    console.log(`View token                             : grep '^DSH_MCP_SERVICE_TOKEN=' "${confPath}" | cut -d= -f2`)
+  }
+  process.exit(0)
+}
+
+// --- public OAuth mode (default) ----------------------------------------------
 console.log(`[2/4] cloudflared quick tunnel -> :${GATEWAY_PORT}`)
 const tunnelLog = path.join(LOG_DIR, 'cloudflared.log')
 const tunnelPattern = `cloudflared.*--url http://127\\.0\\.0\\.1:${GATEWAY_PORT}`
@@ -233,14 +332,18 @@ if (WORKER_PUBLIC_URL && ADMIN_SECRET) {
 
 console.log(`[4/4] gateway :${GATEWAY_PORT} (public=${PUBLIC_URL})`)
 const gatewayLog = path.join(LOG_DIR, 'dsh-mcp-gateway.launch.log')
-stopByPattern(`dsh-mcp-gateway.*--dsh-harness-url http://127\\.0\\.0\\.1:${DSH_HOST_PORT}`)
+// Match --public-base-url so restarting the public OAuth gateway never kills a
+// co-running --mode local listener sharing the same DSH host.
+stopByPattern(`dsh-mcp-gateway.*--dsh-harness-url http://127\\.0\\.0\\.1:${DSH_HOST_PORT}.*--public-base-url`)
 await sleep(1000)
 spawnDetached(GATEWAY_BIN,
-  ['--dsh-harness-url', `http://127.0.0.1:${DSH_HOST_PORT}`,
+  ['--mode', 'oauth',
+   '--dsh-harness-url', `http://127.0.0.1:${DSH_HOST_PORT}`,
+   '--port', String(GATEWAY_PORT),
    '--public-base-url', PUBLIC_URL,
    '--allowed-host', tunnelHost,
    '--state-dir', STATE_DIR],
-  { cwd: GW_HOME, env: gatewayEnv, logFile: gatewayLog })
+  { cwd: GW_HOME, env: { ...baseEnv, DSH_MCP_GATEWAY_ADMIN_PIN: PIN }, logFile: gatewayLog })
 // Fresh tunnel edge registration and worker upstream propagation routinely
 // outlast a few seconds — poll briefly instead of probing once.
 let ready = false

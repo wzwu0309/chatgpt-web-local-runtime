@@ -76,28 +76,48 @@ and complete OAuth with the owner PIN. Gemini can use
 `$WORKER_PUBLIC_URL/gemini/mcp` or the canonical generic mount,
 `$WORKER_PUBLIC_URL/mcp`.
 
-## What `node start.mjs` launches (services & default ports)
+## What `node start.mjs` launches (modes, services & default ports)
 
-Each run brings up three parts in order (idempotent — safe to re-run):
+The launcher supports two modes (both idempotent and safe to re-run, sharing
+one DSH web host):
 
-| Component | Listens on | Notes |
-|---|---|---|
-| DSH web host | `127.0.0.1:3081` | The DSH Harness runtime (tools, sandbox, sessions, skills). Probed first via `GET /api/chatgpt-bridge/revision` — a healthy host is **reused, not restarted**; override the port with `DSH_HOST_PORT` in env.conf |
-| cloudflared quick tunnel | no local listener (outbound only) | Forwards the rotating `*.trycloudflare.com` public address to the local gateway port; a fresh address is provisioned on every run, with 3 backoff retries against egress rate-limiting |
-| dsh-mcp-gateway | `127.0.0.1:8766` | The Python MCP/OAuth adapter exposing `/chatgpt/mcp`, `/gemini/mcp`, `/mcp`; override the port with `GATEWAY_PORT`. Restarted after tunnel provisioning with `--allowed-host` set to the new hostname |
+- **`node start.mjs`** (default, standalone public OAuth mode): brings up the
+  DSH web host, a cloudflared quick tunnel, and the OAuth gateway, and
+  publishes the tunnel URL to the Cloudflare Worker.
+- **`node start.mjs --local`** (local static-Bearer mode): brings up only the
+  DSH web host and a loopback static-Bearer MCP listener — **no tunnel, no
+  Worker registration, no OAuth routes** — for local MCP aggregators such as
+  MCPHub. Both modes can run side-by-side without interfering.
 
-The launcher then publishes the fresh tunnel address to the Cloudflare Worker
-(`PUT /_upstream`, requiring `WORKER_PUBLIC_URL` + `ADMIN_SECRET` in env.conf),
-so clients always use the fixed Worker public origin; without a Worker
-configuration the public entry falls back to the tunnel URL itself.
+| Component | Listens on | Mode | Notes |
+|---|---|---|---|
+| DSH web host | `127.0.0.1:3081` | Both (shared) | The DSH Harness runtime (tools, sandbox, sessions, skills). Probed first via `GET /api/chatgpt-bridge/revision` — a healthy host is **reused, not restarted**; override the port with `DSH_HOST_PORT` in env.conf |
+| cloudflared quick tunnel | no local listener (outbound only) | Public only | Forwards the rotating `*.trycloudflare.com` public address to the local OAuth gateway port; fresh address per run, with 3 backoff retries against egress rate-limiting |
+| dsh-mcp-gateway (OAuth) | `127.0.0.1:8766` | Public only | Exposes `/chatgpt/mcp`, `/gemini/mcp`, `/mcp`, and OAuth routes; override with `GATEWAY_PORT` |
+| dsh-mcp-gateway (local) | `127.0.0.1:18766` | `--local` only | Static-Bearer (`DSH_MCP_SERVICE_TOKEN`) loopback MCP listener exposing `/chatgpt/mcp`, `/gemini/mcp`, `/mcp`, plus `/healthz` and `/readyz`; override with `LOCAL_GATEWAY_PORT` |
+
+In public mode, the launcher publishes the fresh tunnel address to the
+Cloudflare Worker (`PUT /_upstream`, requiring `WORKER_PUBLIC_URL` +
+`ADMIN_SECRET` in env.conf), so clients always use the fixed Worker public
+origin; without a Worker configuration the public entry falls back to the
+tunnel URL itself.
+
+In `--local` mode, no `cloudflared`, Worker config, or owner PIN is required —
+if `DSH_MCP_SERVICE_TOKEN` is missing from `env.conf`, it is auto-generated on
+first run. When wiring into MCPHub, point the upstream at
+`http://127.0.0.1:18766/chatgpt/mcp`, inject
+`Authorization: Bearer ${DSH_MCP_SERVICE_TOKEN}`, set
+`passthroughHeaders: ["x-openai-session"]`, and enable `preserveToolNames: true`
+on the group.
 
 Logs (under `/tmp/` on macOS/Linux, `%TEMP%` on Windows):
-`cloudflared.log` and `dsh-mcp-gateway.launch.log` — launch-level, truncated
-on every run; `dsh-web-host.log` is truncated only when the host is (re)started
-(it keeps appending while the host is reused, stdout/stderr merged).
-`/tmp/dsh-mcp-gateway.log` is the execution log (access + call markers),
-head-truncated at 8 MiB inside the process. Health check:
-`GET /api/chatgpt-bridge/revision`.
+`cloudflared.log`, `dsh-mcp-gateway.launch.log`, and
+`dsh-mcp-gateway-local.launch.log` — launch-level, truncated on every run;
+`dsh-web-host.log` is truncated only when the host is (re)started (it keeps
+appending while the host is reused, stdout/stderr merged).
+`dsh-mcp-gateway.log` (public mode) and `dsh-mcp-gateway-local.log` (local
+mode) are the execution logs (access + call markers), each head-truncated at
+8 MiB inside its process. Health check: `GET /api/chatgpt-bridge/revision`.
 
 ## Launch & operate
 
