@@ -29,8 +29,8 @@ sufficient; see the one-time [Cloudflare setup](docs/en/cloudflare.md).
 
 Read **[docs/en/architecture.md](docs/en/architecture.md)** first — it contains the
 full component inventory, the security model, and every operational caveat.
-Then deploy via your platform guide:
-**[macOS](docs/en/macos.md)** or **[Windows](docs/en/windows.md)**.
+Then deploy via the unified
+**[deployment guide](docs/en/setup.md)** (macOS / Linux / Windows).
 
 **Why a whole harness behind one connector:** the bridge deliberately
 projects a reviewed set of DSH capabilities (sandboxed bash, sessions, skills,
@@ -87,14 +87,12 @@ docs/
   en/
     architecture.md          the reference doc — components, caveats (read this)
     cloudflare.md            Worker + KV + secret setup in the CF dashboard
-    macos.md                 macOS platform guide (install.mjs, start.mjs, seatbelt)
-    windows.md               Windows platform guide (install.mjs, start.mjs, acl)
+    setup.md                 unified deployment guide (install.mjs, start.mjs, services & ports)
   images/                    screenshots for cloudflare.md (shared by both languages)
   zh-CN/
     architecture.md          mirror of en/ in Chinese
     cloudflare.md            mirror of en/ in Chinese
-    macos.md                 mirror of en/ in Chinese
-    windows.md               mirror of en/ in Chinese
+    setup.md                 mirror of en/ in Chinese
 install.mjs                  idempotent installer (copy + venv + npm + seed)
 dsh-mcp-gateway/             deployment payload -> installed as ~/.dsh-mcp-gateway
   README.md                  payload readme (also the pyproject readme)

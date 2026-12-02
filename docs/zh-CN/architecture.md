@@ -160,10 +160,10 @@ conversation 在允许子树内各自持根，重启不丢；持久条目加载�
 
 ## 部署
 
-平台相关的安装与启动在各平台指南里：
+安装与启动在统一的部署指南里（安装器与启动器是跨平台 Node 脚本，
+剩余的平台差异在其中用一张表覆盖）：
 
-- **macOS** → [macos.md](macos.md) —— `start.mjs`、seatbelt、`bash`
-- **Windows** → [windows.md](windows.md) —— `start.mjs`、`windows-acl`、`pwsh`
+- **[setup.md](setup.md)** —— `node install.mjs` / `node start.mjs`、服务与端口、平台说明（seatbelt/`bash` vs `windows-acl`/`pwsh`）
 
 `dsh-mcp-gateway/` 载荷就是部署目录的内容；`install.mjs`
 把它复制到 `~/.dsh-mcp-gateway`(`--target` 可改），然后执行

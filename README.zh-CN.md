@@ -27,8 +27,8 @@ MCP 客户端需要**固定不变的连接器 URL**，而 quick tunnel 每次启
 **[docs/zh-CN/cloudflare.md](docs/zh-CN/cloudflare.md)**。
 
 先读 **[docs/zh-CN/architecture.md](docs/zh-CN/architecture.md)**——里面有完整
-的组件清单、安全模型、全部运维注意事项。然后按你的平台指南部署：
-**[macOS](docs/zh-CN/macos.md)** 或 **[Windows](docs/zh-CN/windows.md)**。
+的组件清单、安全模型、全部运维注意事项。然后按统一的
+**[部署指南](docs/zh-CN/setup.md)**（macOS / Linux / Windows）部署。
 
 **为什么连接器后面挂着整个 harness:** 这座桥刻意投影经过审查的
 DSH harness 能力面(沙箱 bash、会话、skills、`subagent_devin`),而不是
@@ -78,14 +78,12 @@ docs/
   zh-CN/
     architecture.md          参考文档 —— 组件、运维注意事项(先读这个)
     cloudflare.md            CF 控制台里 Worker + KV + 密钥的配置
-    macos.md                 macOS 平台指南(install.mjs、start.mjs、seatbelt)
-    windows.md               Windows 平台指南(install.mjs、start.mjs、acl)
+    setup.md                 统一部署指南(install.mjs、start.mjs、服务与端口)
   images/                    cloudflare.md 的截图(两个语言共用)
   en/
     architecture.md          zh-CN/ 的英文原文
     cloudflare.md            zh-CN/ 的英文原文
-    macos.md                 zh-CN/ 的英文原文
-    windows.md               zh-CN/ 的英文原文
+    setup.md                 zh-CN/ 的英文原文
 install.mjs                  幂等安装器(复制 + venv + npm + 种子配置)
 dsh-mcp-gateway/             部署载荷 -> 装成 ~/.dsh-mcp-gateway
   README.md                  载荷自述(也是 pyproject 的 readme)

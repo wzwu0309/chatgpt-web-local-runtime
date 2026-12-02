@@ -188,10 +188,11 @@ does not maintain a second allowlist.
 
 ## Deployment
 
-Platform-specific install + launch lives in the per-OS guides:
+Install + launch lives in the unified deployment guide (the installer and
+launcher are cross-platform Node scripts; the remaining per-OS differences
+are covered in one table there):
 
-- **macOS** → [macos.md](macos.md) — `start.mjs`, seatbelt, `bash`
-- **Windows** → [windows.md](windows.md) — `start.mjs`, `windows-acl`, `pwsh`
+- **[setup.md](setup.md)** — `node install.mjs` / `node start.mjs`, services & ports, platform notes (seatbelt/`bash` vs `windows-acl`/`pwsh`)
 
 The `dsh-mcp-gateway/` payload is the deployment-home content;
 `install.mjs` copies it to `~/.dsh-mcp-gateway`
